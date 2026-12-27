@@ -513,7 +513,8 @@ Desktop organizer = Organizator pulpitu
 Collections = Kolekcje
 Show collections on the desktop = Pokaż kolekcje na pulpicie
 Turn off to take them all off the desktop = Wyłącz, aby schować je wszystkie z pulpitu
-Drag a collection by its title on the desktop to move it. Its place is remembered. = Przeciągnij kolekcję za tytuł na pulpicie, aby ją przenieść. Jej miejsce zostanie zapamiętane.
+Drag a collection by its title on the desktop to move it. Its place is remembered. = Przeciągnij kolekcję za jej tytuł na pulpicie, aby ją przenieść. Jej miejsce zostanie zapamiętane.
+Drag a collection by its title, or the side board by its top row. Their places are remembered. = Przeciągnij kolekcję za jej tytuł lub panel boczny za jego górny wiersz. Ich miejsca zostaną zapamiętane. = Przeciągnij kolekcję za tytuł na pulpicie, aby ją przenieść. Jej miejsce zostanie zapamiętane.
 Collection {} = Kolekcja {}
 Built-in, sorted automatically = Wbudowana, sortowana automatycznie
 Custom, filled by hand = Własna, wypełniana ręcznie
@@ -537,6 +538,7 @@ Show the side board = Pokaż panel boczny
 Clock, weather, music and what is next = Zegar, pogoda, muzyka i to, co dalej
 Nothing playing = Nic nie gra
 Show desktop = Pokaż pulpit
+Move = Przenieś
 Whose activity? = Czyja aktywność?
 Notebooks = Notebooki
 Datasets = Zbiory danych

@@ -726,6 +726,8 @@ impl App {
             });
         } else if group == self.st.cfg.desk.groups.len() {
             self.set(|c| c.desk.file.pos = Some(pos));
+        } else if group == self.st.cfg.desk.groups.len() + 1 {
+            self.set(|c| c.desk.board_pos = Some(pos));
         }
     }
 
@@ -736,6 +738,7 @@ impl App {
                 g.pos = None;
             }
             c.desk.file.pos = None;
+            c.desk.board_pos = None;
         });
     }
 

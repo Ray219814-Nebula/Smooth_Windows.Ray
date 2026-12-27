@@ -48,7 +48,8 @@ impl Default for Desktop {
         let n = names.len();
         Self {
             items: vec![vec![]; n],
-            pos: vec![None; n],
+            // One more slot, after the file collection, for the board.
+            pos: vec![None; n + 1],
             names,
             enabled: true,
             pins: vec![],
@@ -162,7 +163,7 @@ impl Desktop {
     }
     fn read(&mut self, desk: &Desk) {
         self.names = desk.groups.iter().map(|g| g.name.clone()).chain(std::iter::once(desk.file.name.clone())).collect();
-        self.pos = desk.groups.iter().map(|g| g.pos).chain(std::iter::once(desk.file.pos)).collect();
+        self.pos = desk.groups.iter().map(|g| g.pos).chain(std::iter::once(desk.file.pos)).chain(std::iter::once(desk.board_pos)).collect();
         self.pins = desk.pins.clone();
         self.excluded = desk.hidden.clone();
         self.enabled = desk.enabled;
@@ -289,9 +290,11 @@ fn tile_start(sh: &Shared, name: &str) -> f32 {
 
 pub fn bounds(d: &Desktop, sh: &Shared, ctx: Ctx, i: usize, open: bool) -> Rect {
     if i == d.board() {
-        let (w, h) = (340.0_f32.min(ctx.w - 32.0), 300.0_f32.min(ctx.h - 120.0));
-        let x = (ctx.w - w - 26.0).clamp(0.0, (ctx.w - w).max(0.0));
-        let y = (ctx.h - 96.0 - h).max(432.0).min((ctx.h - h - 24.0).max(24.0));
+        let (w, h) = (330.0_f32.min(ctx.w - 32.0), 460.0_f32.min(ctx.h - 120.0));
+        let default = ((ctx.w - w - 26.0).clamp(0.0, (ctx.w - w).max(0.0)), ((ctx.h - h) / 2.0).clamp(24.0, (ctx.h - h - 24.0).max(24.0)));
+        let (x, y) = d.pos.get(i).copied().flatten().map_or(default, |p| (p[0], p[1]));
+        let x = x.clamp(0.0, (ctx.w - w).max(0.0));
+        let y = y.clamp(0.0, (ctx.h - h).max(0.0));
         return rect(x, y, w, h);
     }
     let name = d.names.get(i).map(String::as_str).unwrap_or("");

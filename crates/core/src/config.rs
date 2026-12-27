@@ -180,10 +180,20 @@ pub struct Desk {
     pub enabled: bool,
     /// The clock, weather, music and next-event board on the right of the desktop.
     pub board: bool,
+    /// Where the board was put by hand: the top-left corner, in interface units.
+    pub board_pos: Option<[f32; 2]>,
 }
 impl Default for Desk {
     fn default() -> Self {
-        Self { groups: DESK_GROUPS.iter().map(|n| DeskGroup { name: (*n).into(), pos: None }).collect(), file: DeskFile::default(), pins: vec![], hidden: vec![], enabled: true, board: false }
+        Self {
+            groups: DESK_GROUPS.iter().map(|n| DeskGroup { name: (*n).into(), pos: None }).collect(),
+            file: DeskFile::default(),
+            pins: vec![],
+            hidden: vec![],
+            enabled: true,
+            board: false,
+            board_pos: None,
+        }
     }
 }
 
