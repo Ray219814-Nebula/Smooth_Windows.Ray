@@ -296,6 +296,7 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::WifiPower(on));
                 self.dirty |= topic::NET;
             }
+            Act::DisconnectBt(id) => { let _ = self.to.net.send(net::Cmd::DisconnectBt(id)); }
             Act::Bluetooth(on) => {
                 self.st.net.bluetooth = Some(on);
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));

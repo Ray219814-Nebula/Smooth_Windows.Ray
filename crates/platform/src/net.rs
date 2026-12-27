@@ -23,6 +23,7 @@ pub struct Wifi {
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Bluetooth {
+    pub id: String,
     pub name: String,
     pub connected: bool,
     pub battery: Option<u8>,
@@ -52,6 +53,7 @@ pub enum Cmd {
     Scan,
     WifiPower(bool),
     BluetoothPower(bool),
+    DisconnectBt(String),
     Connect(String, Option<String>),
     /// See whether joining this network has worked; so many looks are left.
     Check(String, u8),
@@ -194,6 +196,36 @@ fn profile(ssid: &str, password: &str) -> String {
     format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security>{security}</security></MSM></WLANProfile>")
 }
 
+// Resolve only the selected endpoint. Never remove pairing or toggle the radio.
+fn disconnect_bt(id: &str) -> Result<bool> {
+    use windows::Win32::System::IO::DeviceIoControl;
+    #[link(name = "bluetoothapis", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn BluetoothFindFirstRadio(params: *const u32, radio: *mut HANDLE) -> HANDLE;
+        fn BluetoothFindNextRadio(search: HANDLE, radio: *mut HANDLE) -> BOOL;
+        fn BluetoothFindRadioClose(search: HANDLE) -> BOOL;
+    }
+    const IOCTL_BTH_DISCONNECT_DEVICE: u32 = 0x0041000c;
+    if id.is_empty() { return Ok(false); }
+    let key = HSTRING::from(id);
+    let addr = BluetoothDevice::FromIdAsync(&key).and_then(|op| op.join()).and_then(|d| d.BluetoothAddress())
+        .or_else(|_| BluetoothLEDevice::FromIdAsync(&key)?.join()?.BluetoothAddress())?;
+    if addr == 0 || addr > 0xffffffffffff { return Ok(false); }
+    unsafe {
+        let mut radio = HANDLE::default();
+        let search = BluetoothFindFirstRadio(&4u32, &mut radio);
+        if search.is_invalid() { return Ok(false); }
+        let ok = loop {
+            let mut count = 0u32;
+            let sent = DeviceIoControl(radio, IOCTL_BTH_DISCONNECT_DEVICE, Some((&addr as *const u64).cast()),
+                8, None, 0, Some(&mut count), None).is_ok();
+            let _ = CloseHandle(radio);
+            if sent || !BluetoothFindNextRadio(search, &mut radio).as_bool() { break sent; }
+        };
+        let _ = BluetoothFindRadioClose(search);
+        Ok(ok)
+    }
+}
 fn paired() -> Vec<Bluetooth> {
     const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
     const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
@@ -204,14 +236,14 @@ fn paired() -> Vec<Bluetooth> {
             .into_iter()
             .filter_map(|d| {
                 let on = d.Properties().ok()?.Lookup(CONNECTED).ok().and_then(|v| v.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok()).unwrap_or(false);
-                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None })
+                Some(Bluetooth { id: d.Id().ok()?.to_string(), name: d.Name().ok()?.to_string(), connected: on, battery: None })
             })
             .collect())
     };
     let mut out = ask(BluetoothDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default();
     for d in ask(BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default() {
         match out.iter_mut().find(|o| o.name == d.name) {
-            Some(o) => o.connected |= d.connected,
+            Some(o) => { if d.connected && !o.connected { o.id = d.id; } o.connected |= d.connected; },
             None => out.push(d),
         }
     }
@@ -263,8 +295,17 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
         let mut last = None;
         let mut cmd = Cmd::Refresh;
         loop {
-            let scan = matches!(cmd, Cmd::Scan);
+            let scan = matches!(cmd, Cmd::Scan | Cmd::DisconnectBt(_));
             match cmd {
+                Cmd::DisconnectBt(id) => {
+                    if net.devices.iter().any(|d| d.id == id && d.connected) && !disconnect_bt(&id).unwrap_or(false) {
+                        crate::util::thread("disconnect-error", || unsafe {
+                            use windows::Win32::UI::WindowsAndMessaging::*;
+                            MessageBoxW(None, w!("未能断开连接，请在 Windows 蓝牙设置中重试。"), w!("Smooth"), MB_OK | MB_ICONWARNING);
+                        });
+                    }
+                    later(&own, 1200, Cmd::Scan);
+                }
                 Cmd::WifiPower(on) => power(RadioKind::WiFi, on),
                 Cmd::BluetoothPower(on) => power(RadioKind::Bluetooth, on),
                 Cmd::Connect(ssid, pw) => {

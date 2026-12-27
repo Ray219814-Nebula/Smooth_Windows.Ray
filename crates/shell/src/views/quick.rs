@@ -406,6 +406,11 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let mut r = a.cut_top(48.0).inset(12.0, 2.0);
                 ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
                 r.cut_left(12.0);
+                if d.connected {
+                    let action = r.cut_right(84.0).inset(0.0, 6.0);
+                    ui.button(action, None, "断开连接", Kind::Normal, Act::DisconnectBt(d.id.clone()));
+                    r.cut_right(8.0);
+                }
                 if let Some(b) = d.battery {
                     ui.right(&format!("{b}%"), r.cut_right(44.0), 12.5, 600, c.dim);
                 }

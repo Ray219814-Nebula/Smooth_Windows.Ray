@@ -236,6 +236,7 @@ pub enum Act {
     AgendaAdd,
     Wifi(bool),
     Bluetooth(bool),
+    DisconnectBt(String),
     Connect(String, bool),
     Disconnect,
     Output(String),
