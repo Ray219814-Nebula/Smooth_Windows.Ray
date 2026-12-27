@@ -91,18 +91,25 @@ pub fn draw(ui: &mut Ui) {
     ui.p.fill(line, 0.5, c.faint.alpha(0.35));
     a.cut_top(12.0);
 
-    let today = a.cut_top(20.0);
-    ui.text(tr("Today"), today, 12.0, 600, c.dim);
-    let mut next = a.cut_top(28.0);
-    ui.p.icon(g::CALENDAR, next.cut_left(16.0), 12.0, c.dim);
-    next.cut_left(6.0);
+    let mut today = a.cut_top(20.0);
+    ui.text(tr("Today"), today.cut_left((today.w - 26.0).max(0.0)), 12.0, 600, c.dim);
+    ui.icon_button(today.cut_right(22.0), g::ADD, tr("Add to today"), Act::AgendaAdd);
+    let mut next = a.cut_top(30.0);
     if let Some((start, end, title, _, _)) = st.agenda(day).into_iter().find(|e| e.1.max(e.0) > st.now) {
+        ui.p.icon(g::CALENDAR, next.cut_left(16.0), 12.0, c.dim);
+        next.cut_left(6.0);
         let when = if end - start >= 86400 { tr("All day").to_string() } else { clock(minutes(start), st.h24()) };
         ui.text(&when, next.cut_left(64.0), 12.0, 600, c.dim);
         ui.text(&title, next, 13.0, 400, c.text);
         ui.spot(next, tr("Home"), 10.0, Act::Open(What::Home));
     } else {
-        ui.text(tr("Nothing planned"), next, 13.0, 400, c.faint);
+        let row = next;
+        ui.p.fill(row, 15.0, c.well);
+        let mut bar = row.inset(14.0, 0.0);
+        ui.p.icon(g::ADD, bar.cut_left(18.0), 15.0, c.dim);
+        bar.cut_left(8.0);
+        ui.text(tr("Add to today: lunch 13:00"), bar, 12.5, 400, c.faint);
+        ui.spot(row, tr("Add to today"), 14.0, Act::AgendaAdd);
     }
 
     let mut foot = a.cut_bottom(22.0);

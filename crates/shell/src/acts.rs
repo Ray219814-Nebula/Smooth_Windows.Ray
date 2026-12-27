@@ -284,6 +284,12 @@ impl App {
                 self.close(false);
                 util::session::show_desktop();
             }
+            Act::AgendaAdd => {
+                self.open(What::Home, Some(at.monitor), None);
+                self.st.day = self.st.today();
+                self.set_field(Some(Field::Agenda));
+                self.dirty |= topic::AGENDA | topic::EDIT;
+            }
 
             Act::Wifi(on) => {
                 self.st.net.wifi = Some(on);

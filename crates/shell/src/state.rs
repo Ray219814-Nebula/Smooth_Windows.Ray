@@ -232,6 +232,8 @@ pub enum Act {
     Session(Session),
     /// Minimise everything and show the desktop.
     ShowDesktop,
+    /// Open Home with its add-event field ready.
+    AgendaAdd,
     Wifi(bool),
     Bluetooth(bool),
     Connect(String, bool),
