@@ -15,6 +15,9 @@ pub const BIG: &str = "big:";
 /// The picture of the Windows account that is in use.
 pub const ACCOUNT: &str = "account:";
 
+/// The GitHub mark, in the shade that reads on the current theme.
+pub const GITHUB: &str = "github:";
+
 /// Slow; runs on a worker thread.
 pub fn load(key: &str) -> Option<Pixels> {
     if let Some(p) = key.strip_prefix("preview:") {
@@ -28,6 +31,14 @@ pub fn load(key: &str) -> Option<Pixels> {
     }
     if key == ACCOUNT {
         return apps::account_picture();
+    }
+    if let Some(shade) = key.strip_prefix(GITHUB) {
+        // The mark came from GitHub's own favicon and was recoloured for the two themes.
+        let bytes: &[u8] = match shade {
+            "black" => include_bytes!("../res/github-black.png"),
+            _ => include_bytes!("../res/github-white.png"),
+        };
+        return image::decode(bytes, 32).ok();
     }
     if let Some(p) = key.strip_prefix(FACE) {
         return image::load(p, 128).ok();

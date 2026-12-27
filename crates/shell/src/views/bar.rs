@@ -97,6 +97,10 @@ fn detail(st: &State, i: Island) -> String {
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
             what + &all.join(", ")
         }
+        Island::Github => {
+            let today = st.github.iter().find(|d| d.0 == st.today()).map_or(0, |d| d.2);
+            format!("GitHub, {} {}", today, tr("today"))
+        }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         _ => String::new(),
     }
@@ -401,13 +405,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
         }
         Island::Github => {
-            let today = st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);
-            f.icon(g::CODE, 14.0, c.dim);
+            let key = if c.dark { "github:white" } else { "github:black" };
+            f.add(16.0, |ui, r| {
+                if let Some(mark) = ui.st.icon(key) {
+                    ui.p.image(&mark, r.center(15.0, 15.0), 2.0, 1.0);
+                }
+            });
             f.gap(8.0);
-            f.text(&today.to_string(), 13.0, 600, c.text);
-            f.gap(5.0);
-            f.text(tr("today"), 12.5, 400, c.dim);
-            f.gap(9.0);
             for i in (0..7).rev() {
                 let level = st.github.iter().find(|d| d.0 == day.add(-i)).map_or(0, |d| d.1);
                 f.add(10.0, |ui, r| ui.p.fill(r.center(10.0, 10.0), 3.0, level_color(&c, level)));
