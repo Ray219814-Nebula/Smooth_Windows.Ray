@@ -6,6 +6,7 @@ use smooth_compose::Align;
 use smooth_core::date::{clock, minutes};
 use smooth_core::i18n::{long_date, tr};
 use smooth_core::rect;
+use smooth_platform::media::Cmd;
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
@@ -60,6 +61,9 @@ pub fn draw(ui: &mut Ui) {
         let mut text = rect(cover.right() + 16.0, music.y + 4.0, (music.right() - cover.right() - 16.0).max(0.0), 84.0);
         ui.text(&t.title, text.cut_top(28.0), 15.5, 600, c.text);
         ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, text.cut_top(20.0), 12.5, 400, c.dim);
+        ui.spot(music, tr("Home"), 12.0, Act::Open(What::Home));
+        let keys = rect(cover.right() + 16.0, music.y + 52.0, (music.right() - cover.right() - 16.0).max(0.0), 32.0);
+        super::home::transport_keys(ui, keys, t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
         if t.duration > 0.0 {
             let v = (t.now() / t.duration).clamp(0.0, 1.0) as f32;
             let bar = rect(music.x, music.y + 108.0, music.w, 4.0);
@@ -68,7 +72,14 @@ pub fn draw(ui: &mut Ui) {
                 ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(3.0), 4.0), 2.0, music_color(st));
             }
         }
-        ui.spot(music, tr("Home"), 12.0, Act::Open(What::Home));
+        ui.spot(cover, if t.playing { tr("Pause") } else { tr("Play") }, 10.0, Act::Media(Cmd::Toggle));
+        if t.duration > 0.0 && t.can_seek {
+            let line = rect(music.x, music.y + 98.0, music.w, 20.0);
+            let s = ui.spot(line, tr("Position"), 0.0, Act::Slide(Slide::Seek));
+            s.role = Role::Slider;
+            s.glow = None;
+            s.value = (t.now() / t.duration).clamp(0.0, 1.0) as f32;
+        }
     } else {
         ui.p.fill(cover, 14.0, c.track);
         ui.p.icon(g::HEADPHONES, cover, 30.0, c.dim);
