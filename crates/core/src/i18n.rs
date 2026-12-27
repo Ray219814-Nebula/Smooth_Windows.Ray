@@ -35,6 +35,9 @@ impl Lang {
 }
 
 static LANG: AtomicU8 = AtomicU8::new(0);
+/// Tests that switch the global language do so one at a time.
+#[cfg(test)]
+pub(crate) static TEST_LANG: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub fn set_lang(l: Lang) {
     LANG.store(l.code(), Ordering::Relaxed);
@@ -170,6 +173,7 @@ mod tests {
     use super::*;
     #[test]
     fn plurals_and_dates() {
+        let _lock = TEST_LANG.lock().unwrap();
         let p = ["plik", "pliki", "plików"];
         let f = |n| plural(n, "file", "files", p);
         assert_eq!((f(1), f(2)), ("1 file".into(), "2 files".into()));

@@ -139,6 +139,8 @@ pub fn exact(secs: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{set_lang, Lang};
+
     #[test]
     fn round_trips_and_weekdays() {
         for z in -200_000..200_000 {
@@ -152,6 +154,8 @@ mod tests {
     }
     #[test]
     fn formats() {
+        let _lock = crate::i18n::TEST_LANG.lock().unwrap();
+        set_lang(Lang::En);
         assert_eq!(stamp(Date::new(2026, 12, 25).at(14 * 60 + 3) + 7), "2026-12-25 140307");
         assert_eq!(clock(0, false), "12:00 AM");
         assert_eq!(clock(13 * 60 + 5, false), "1:05 PM");
