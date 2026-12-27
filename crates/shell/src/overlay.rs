@@ -122,13 +122,51 @@ pub struct Shown {
 /// The layers of a screen, from the top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
+    Desk(usize),
     Menu,
     Sheet,
     Pop,
     Bar(Island),
 }
 
+struct DesktopLayer {
+    show: isize,
+    input: isize,
+    _target: DesktopWindowTarget,
+    root: ContainerVisual,
+    region: Vec<(i32, i32, i32, i32, i32)>,
+}
+
+impl DesktopLayer {
+    fn new(gfx: &Rc<Gfx>, m: &Monitor) -> Result<Self> {
+        let (show, input) = win::pair(m.x, m.y, m.w, m.h)?;
+        let build = || -> Result<Self> {
+            let interop = gfx.compositor.cast::<ICompositorDesktopInterop>()?;
+            let target = unsafe { interop.CreateDesktopWindowTarget(smooth_platform::util::hwnd(show), false)? };
+            let root = gfx.compositor.CreateContainerVisual()?;
+            target.SetRoot(&root)?;
+            win::desktop_order(show, input);
+            win::visible(show, true);
+            win::visible(input, true);
+            win::desktop_order(show, input);
+            Ok(Self { show, input, _target: target, root, region: vec![] })
+        };
+        build().inspect_err(|_| {
+            win::destroy(input);
+            win::destroy(show);
+        })
+    }
+}
+
+impl Drop for DesktopLayer {
+    fn drop(&mut self) {
+        win::destroy(self.input);
+        win::destroy(self.show);
+    }
+}
+
 pub struct Overlay {
+    desktop_layer: Option<DesktopLayer>,
     pub m: Monitor,
     pub scale: f32,
     pub ctx: Ctx,
@@ -147,6 +185,7 @@ pub struct Overlay {
     thumbs_at: Option<Instant>,
     strip: Option<Strip>,
     pub bar: Vec<(Island, Surface)>,
+    desk: Vec<Surface>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
     pop: Option<Surface>,
@@ -196,6 +235,7 @@ impl Overlay {
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
+            desktop_layer: if m.primary { Some(DesktopLayer::new(gfx, m)?) } else { None },
             ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
             m: m.clone(),
             scale,
@@ -213,6 +253,7 @@ impl Overlay {
             thumbs_at: None,
             strip: None,
             bar: vec![],
+            desk: vec![],
             carriers: vec![],
             pop: None,
             sheet: None,
@@ -234,6 +275,14 @@ impl Overlay {
         win::visible(show, true);
         win::visible(input, true);
         Ok(o)
+    }
+    pub fn desktop_input(&self) -> Option<isize> {
+        self.desktop_layer.as_ref().map(|layer| layer.input)
+    }
+    pub fn pin_desktop(&self) {
+        if let Some(layer) = &self.desktop_layer {
+            win::desktop_order(layer.show, layer.input);
+        }
     }
     fn shadow(st: &State) -> f32 {
         if st.pal.dark {
@@ -263,7 +312,7 @@ impl Overlay {
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain(self.desk.iter_mut()).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
@@ -323,6 +372,33 @@ impl Overlay {
         let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
+        if let Some(layer) = self.desktop_layer.as_ref().filter(|_| st.desktop.visible && !self.kept_off) {
+            for i in 0..st.desktop.names.len() {
+                let open = st.desktop.expanded == Some(i);
+                let r = crate::desktop::bounds(&st.desktop, &sh, self.ctx, i, open);
+                let what = What::Desk(i, open);
+                if let Some(surface) = self.desk.get_mut(i) {
+                    let spring = if open { motion.panel() } else { motion.retreat() };
+                    surface.update(&cx, &what, r, dirty, spring)?;
+                } else {
+                    let anchor = if i == st.desktop.files() { (1., 0.) } else { (0., 0.) };
+                    let surface = Surface::new(&cx, &self.style, size, &what, r, anchor)?;
+                    layer.root.Children()?.InsertAtBottom(&surface.glass.root)?;
+                    surface.glass.pop_in(px(r, self.scale).center_point(), motion.popover())?;
+                    self.desk.push(surface);
+                }
+            }
+            while self.desk.len() > st.desktop.names.len() {
+                let s = self.desk.pop().unwrap();
+                s.glass.pop_out(motion.popover())?;
+                self.leaving.push((s, None));
+            }
+        } else {
+            for s in self.desk.drain(..) {
+                s.glass.pop_out(motion.popover())?;
+                self.leaving.push((s, None));
+            }
+        }
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
 
@@ -538,6 +614,20 @@ impl Overlay {
             let r = px(self.to_the_edge(st, r), k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
+        if let Some(layer) = &mut self.desktop_layer {
+            let boxes = self
+                .desk
+                .iter()
+                .map(|s| {
+                    let r = px(s.rect, k);
+                    (r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32)
+                })
+                .collect::<Vec<_>>();
+            if boxes != layer.region {
+                win::region(layer.input, &boxes);
+                layer.region = boxes;
+            }
+        }
         for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
@@ -579,6 +669,7 @@ impl Overlay {
     }
     pub fn surface(&self, s: Slot) -> Option<&Surface> {
         match s {
+            Slot::Desk(i) => self.desk.get(i),
             Slot::Menu => self.menu.as_ref(),
             Slot::Sheet => self.sheet.as_ref(),
             Slot::Pop => self.pop.as_ref(),
@@ -589,6 +680,7 @@ impl Overlay {
     pub fn with<R>(&mut self, st: &State, motion: Motion, s: Slot, f: impl FnOnce(&Cx, &mut Surface) -> R) -> Option<R> {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let surface = match s {
+            Slot::Desk(i) => self.desk.get_mut(i),
             Slot::Menu => self.menu.as_mut(),
             Slot::Sheet => self.sheet.as_mut(),
             Slot::Pop => self.pop.as_mut(),
@@ -602,6 +694,7 @@ impl Overlay {
         // An open panel covers its neighbours.
         let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
         slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
+        slots.extend((0..self.desk.len()).map(Slot::Desk));
         slots.into_iter().find_map(|s| {
             let f = self.surface(s)?;
             let below = || matches!(f.what, What::Island(_)).then(|| self.to_the_edge(st, f.rect)).filter(|e| e.contains(x, y)).map(|_| (x - f.rect.x, f.rect.h / 2.0));
@@ -807,7 +900,7 @@ impl Overlay {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain(self.desk.iter_mut()).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             soon(s.tick(now));
         }
         self.leaving.retain_mut(|(s, c)| {
@@ -818,6 +911,7 @@ impl Overlay {
             if !keep {
                 let _ = match c {
                     Some(c) => self.bars.Children().and_then(|k| k.Remove(&c.visual)),
+                    None if matches!(s.what, What::Desk(..)) => self.desktop_layer.as_ref().unwrap().root.Children().and_then(|k| k.Remove(&s.glass.root)),
                     None => self.panels.Children().and_then(|k| k.Remove(&s.glass.root)),
                 };
             }

@@ -80,6 +80,30 @@ impl App {
                 }
                 self.set(|c| c.bar.start_pins = Some(v));
             }
+            Act::DeskPin { key, group } => self.desk_pin(key, group),
+            Act::DeskAdd(group) => {
+                if group < self.st.desktop.files() {
+                    self.close(false);
+                    jobs::choose_apps(&self.link, group);
+                }
+            }
+            Act::DeskUnpin { key } => {
+                let pins: Vec<_> = self.st.cfg.desk.pins.iter().filter(|p| !p.key.eq_ignore_ascii_case(&key)).cloned().collect();
+                self.set(|c| c.desk.pins = pins);
+            }
+            Act::DeskHide { key } => {
+                let mut hidden = self.st.cfg.desk.hidden.clone();
+                if !hidden.iter().any(|k| k.eq_ignore_ascii_case(&key)) {
+                    hidden.push(key);
+                    self.set(|c| c.desk.hidden = hidden);
+                }
+            }
+            Act::DeskUnhide => {
+                self.set(|c| c.desk.hidden.clear());
+            }
+            Act::DeskGroupAdd => self.desk_add_group(),
+            Act::DeskGroupRemove(i) => self.desk_remove_group(i),
+            Act::DeskResetPositions => self.desk_reset_positions(),
             Act::Uninstall(id) => {
                 self.expect();
                 self.close(false);
@@ -583,13 +607,13 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::DeskGroup(_) | Field::DeskFile => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
     pub fn commit_field(&mut self) {
         let Some(f) = self.st.field else { return };
-        let t = self.st.draft(f).trim().to_string();
+        let t: String = self.st.draft(f).trim().chars().take(16).collect();
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
@@ -598,8 +622,123 @@ impl App {
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
                 self.set(|c| c.feeds.github = name)
             }
+            Field::DeskGroup(i) => {
+                let name = if t.is_empty() { self.st.cfg.desk.groups.get(i).map(|g| g.name.clone()).unwrap_or_default() } else { t };
+                self.st.drafts.insert(f, TextBox::new(&name));
+                self.set(|c| {
+                    if let Some(g) = c.desk.groups.get_mut(i) {
+                        g.name = name;
+                    }
+                });
+            }
+            Field::DeskFile => {
+                let name = if t.is_empty() { self.st.cfg.desk.file.name.clone() } else { t };
+                self.st.drafts.insert(f, TextBox::new(&name));
+                self.set(|c| c.desk.file.name = name);
+            }
             _ => {}
         }
+    }
+
+    /// Put a key in a collection of the desktop; something that was hidden shows up again.
+    pub fn desk_pin(&mut self, key: String, group: usize) {
+        let original = key.clone();
+        let name = match crate::desktop::app_of(&original) {
+            Some(id) => self.st.app_name(id),
+            None => util::file_stem(&original),
+        };
+        // An app that already has a shortcut on the desktop moves its shortcut, so it is not shown twice.
+        let key = crate::desktop::app_of(&key).and_then(|id| self.st.desktop.shortcut_of(&self.st.app_name(id)).map(str::to_string)).unwrap_or(key);
+        let mut pins = self.st.cfg.desk.pins.clone();
+        pins.retain(|p| !p.key.eq_ignore_ascii_case(&key) && !p.key.eq_ignore_ascii_case(&original));
+        pins.push(smooth_core::config::DeskPin { key: key.clone(), group });
+        let hidden: Vec<String> = self.st.cfg.desk.hidden.iter().filter(|k| !k.eq_ignore_ascii_case(&key) && !k.eq_ignore_ascii_case(&original)).cloned().collect();
+        self.set(|c| {
+            c.desk.pins = pins;
+            c.desk.hidden = hidden;
+        });
+        if let Some(g) = self.st.desktop.names.get(group) {
+            self.say(&tr("Added to {}").replace("{}", g), &name);
+        }
+    }
+
+    /// Add a collection that is filled by hand, and start naming it.
+    pub fn desk_add_group(&mut self) {
+        if self.st.cfg.desk.groups.len() >= smooth_core::config::MAX_DESK_GROUPS {
+            return;
+        }
+        if matches!(self.st.field, Some(Field::DeskGroup(_) | Field::DeskFile)) {
+            self.commit_field();
+        }
+        let mut name = "新收纳夹".to_string();
+        let names: Vec<String> = self.st.cfg.desk.groups.iter().map(|g| g.name.clone()).collect();
+        if names.iter().any(|n| n == &name) {
+            let mut n = 2;
+            while names.iter().any(|x| x == &format!("{name} {n}")) {
+                n += 1;
+            }
+            name = format!("{name} {n}");
+        }
+        let i = self.st.cfg.desk.groups.len();
+        self.set(|c| c.desk.groups.push(smooth_core::config::DeskGroup { name, pos: None }));
+        self.desk_drafts();
+        self.set_field(Some(Field::DeskGroup(i)));
+    }
+
+    /// Remove a collection the user made; its apps go back to where their names put them.
+    pub fn desk_remove_group(&mut self, i: usize) {
+        if i < smooth_core::config::DESK_GROUPS.len() || i >= self.st.cfg.desk.groups.len() {
+            return;
+        }
+        if matches!(self.st.field, Some(Field::DeskGroup(_) | Field::DeskFile)) {
+            self.set_field(None);
+        }
+        let mut pins = self.st.cfg.desk.pins.clone();
+        pins.retain(|p| p.group != i);
+        for p in &mut pins {
+            if p.group > i {
+                p.group -= 1;
+            }
+        }
+        self.set(|c| {
+            c.desk.groups.remove(i);
+            c.desk.pins = pins;
+        });
+        self.desk_drafts();
+    }
+
+    /// Keep a collection where it was dropped.
+    pub fn desk_place(&mut self, group: usize, pos: [f32; 2]) {
+        if group < self.st.cfg.desk.groups.len() {
+            self.set(|c| {
+                if let Some(g) = c.desk.groups.get_mut(group) {
+                    g.pos = Some(pos);
+                }
+            });
+        } else if group == self.st.cfg.desk.groups.len() {
+            self.set(|c| c.desk.file.pos = Some(pos));
+        }
+    }
+
+    /// Put every collection back to its default place.
+    pub fn desk_reset_positions(&mut self) {
+        self.set(|c| {
+            for g in &mut c.desk.groups {
+                g.pos = None;
+            }
+            c.desk.file.pos = None;
+        });
+    }
+
+    /// Fill the name fields of the collections from the configuration.
+    pub fn desk_drafts(&mut self) {
+        self.st.drafts.retain(|f, _| !matches!(f, Field::DeskGroup(_) | Field::DeskFile));
+        let names: Vec<String> = self.st.cfg.desk.groups.iter().map(|g| g.name.clone()).collect();
+        for (i, name) in names.iter().enumerate() {
+            self.st.drafts.insert(Field::DeskGroup(i), TextBox::new(name));
+        }
+        let file = self.st.cfg.desk.file.name.clone();
+        self.st.drafts.insert(Field::DeskFile, TextBox::new(&file));
     }
 
     /// The colour under the pointer, and the click that takes it.

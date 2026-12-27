@@ -219,10 +219,29 @@ fn item(id: &str) -> Result<IShellItem> {
     }
 }
 
+/// The picture Windows has for the account that is in use, if there is one.
+pub fn account_picture() -> Option<Pixels> {
+    let profile = std::env::var("USERPROFILE").ok()?.trim_end_matches('\\').to_lowercase();
+    let list = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
+    let sid = reg_keys(HKEY_LOCAL_MACHINE, list)
+        .into_iter()
+        .find(|s| reg_text(HKEY_LOCAL_MACHINE, &format!(r"{list}\{s}"), "ProfileImagePath").is_some_and(|p| p.trim_end_matches('\\').to_lowercase() == profile))?;
+    let base = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\AccountPicture\Users\{sid}");
+    let file = ["Image448", "Image240", "Image192", "Image96", "Image64", "Image32"].iter().find_map(|name| reg_text(HKEY_LOCAL_MACHINE, &base, name).filter(|p| Path::new(p).is_file()))?;
+    image::load(&file, 128).ok()
+}
+
 /// The icon of an app id or of any file. `px` is the wanted size in pixels.
 pub fn icon(id: &str, px: i32) -> Option<Pixels> {
     if let Some(app) = id.strip_prefix(STEAM) {
         return steam_icon(app, px);
+    }
+    // An Internet shortcut knows its picture in a line of its own; for these Windows sometimes
+    // hands out the generic file icon instead.
+    if id.to_lowercase().ends_with(".url") {
+        if let Some(p) = url_icon(id, px) {
+            return Some(image::trim(p));
+        }
     }
     unsafe {
         let it = item(id).ok()?;
@@ -234,6 +253,41 @@ pub fn icon(id: &str, px: i32) -> Option<Pixels> {
         let p = image::from_hbitmap(b);
         let _ = DeleteObject(b.into());
         p.map(image::trim)
+    }
+}
+/// The picture an Internet shortcut names in its `IconFile`, at its `IconIndex`.
+fn url_icon(path: &str, px: i32) -> Option<Pixels> {
+    let bytes = std::fs::read(path).ok()?;
+    let text = if bytes.starts_with(&[0xff, 0xfe]) {
+        let words: Vec<u16> = bytes[2..].as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
+        String::from_utf16_lossy(&words)
+    } else {
+        String::from_utf8_lossy(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes)).into_owned()
+    };
+    let mut file = String::new();
+    let mut index = 0i32;
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(v) = line.strip_prefix("IconFile=") {
+            file = v.trim().trim_matches('"').to_string();
+        } else if let Some(v) = line.strip_prefix("IconIndex=") {
+            index = v.trim().parse().unwrap_or(0);
+        }
+    }
+    if file.is_empty() || !Path::new(&file).is_file() {
+        return None;
+    }
+    extract_icon(&file, index, px)
+}
+/// The icon of a file or program at `index` in it, the way a shortcut points at one.
+fn extract_icon(path: &str, index: i32, px: i32) -> Option<Pixels> {
+    unsafe {
+        let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut h = HICON::default();
+        SHDefExtractIconW(PCWSTR(wide.as_ptr()), index, 0, Some(&mut h), None, px as u32).ok().ok()?;
+        let p = image::from_hicon(h);
+        let _ = DestroyIcon(h);
+        p
     }
 }
 /// The icon straight from the file it is in. The usual way leaves every icon it has touched in a
@@ -459,6 +513,10 @@ impl Drop for Source {
             }
         }
     }
+}
+
+pub fn desktop_dirs() -> impl Iterator<Item = PathBuf> {
+    [&FOLDERID_Desktop, &FOLDERID_PublicDesktop].into_iter().filter_map(known_dir)
 }
 
 fn known_dir(id: &GUID) -> Option<PathBuf> {

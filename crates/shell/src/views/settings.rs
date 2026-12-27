@@ -23,6 +23,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
         Page::Home => (g::HOME, tr("Home panel")),
+        Page::Desk => (g::FOLDER, tr("Desktop organizer")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
@@ -142,6 +143,20 @@ impl List<'_, '_, '_> {
                 [title, sub].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
         }
     }
+    /// A collection's name, and a button to delete it when the user made it.
+    fn desk_row(&mut self, f: Field, title: &str, sub: &str, name: &str, remove: Option<Act>) {
+        let fw = (self.a.w - 2.0 * ROW_PAD) * 0.36;
+        let bw = if remove.is_some() { 86.0 } else { 0.0 };
+        let ctl = fw + bw + if remove.is_some() { 8.0 } else { 0.0 };
+        let Some(q) = self.row(title, sub, ctl) else { return };
+        self.ui.field(rect(q.right() - ctl, q.cy() - 17.0, fw, 34.0), f, name, None, 13.0);
+        if let Some(s) = self.ui.out.spots.last_mut() {
+            s.detail = title.into();
+        }
+        if let Some(act) = remove {
+            self.ui.button(rect(q.right() - bw, q.cy() - 16.0, bw, 32.0), None, tr("Delete"), Kind::Normal, act);
+        }
+    }
     fn field(&mut self, title: &str, sub: &str, f: Field, hint: &str) {
         let w = (self.a.w - 2.0 * ROW_PAD) * 0.36;
         if let Some(q) = self.row(title, sub, w) {
@@ -190,7 +205,7 @@ fn rows(l: &mut List, p: Page) {
     match p {
         Page::General => {
             l.section(tr("Basics"));
-            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl));
+            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "中文" => Lang::Zh));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
@@ -282,6 +297,26 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
+        }
+        Page::Desk => {
+            l.section(tr("Collections"));
+            l.toggle(tr("Show collections on the desktop"), tr("Turn off to take them all off the desktop"), cfg.desk.enabled, |c| c.desk.enabled ^= true);
+            l.note(tr("Drag a collection by its title on the desktop to move it. Its place is remembered."));
+            for (i, g) in cfg.desk.groups.iter().enumerate() {
+                let title = tr("Collection {}").replace("{}", &(i + 1).to_string());
+                let built_in = i < smooth_core::config::DESK_GROUPS.len();
+                let sub = if built_in { tr("Built-in, sorted automatically") } else { tr("Custom, filled by hand") };
+                let remove = (!built_in).then_some(Act::DeskGroupRemove(i));
+                l.desk_row(Field::DeskGroup(i), &title, sub, &g.name, remove);
+            }
+            if cfg.desk.groups.len() < smooth_core::config::MAX_DESK_GROUPS {
+                l.button(tr("New collection"), tr("Adds a collection that is filled by hand"), tr("New"), Act::DeskGroupAdd);
+            }
+            l.desk_row(Field::DeskFile, tr("File collection"), tr("Shows the files on the desktop"), &cfg.desk.file.name, None);
+            l.button(tr("Reset positions"), tr("Put every collection back to its default place"), tr("Reset"), Act::DeskResetPositions);
+            if !cfg.desk.hidden.is_empty() {
+                l.button(tr("Hidden items"), tr("Taken out of the collections"), tr("Show"), Act::DeskUnhide);
+            }
         }
         Page::Search => {
             l.section(tr("Search"));

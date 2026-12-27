@@ -25,6 +25,26 @@ pub fn file() -> Option<String> {
     }
 }
 
+/// Programs and shortcuts from anywhere, perhaps several. Blocks, so call it on its own thread.
+pub fn apps() -> Vec<String> {
+    unsafe {
+        CoUninitialize();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let Ok(d) = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_ALL) else { return vec![] };
+        let _ = d.SetTitle(&HSTRING::from(tr("Add apps…")));
+        let name = HSTRING::from(tr("Programs and shortcuts"));
+        let _ = d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.exe;*.lnk;*.url;*.appref-ms;*.bat;*.cmd") }]);
+        let opts = d.GetOptions().unwrap_or_default();
+        let _ = d.SetOptions(opts | FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+        if d.Show(None).is_err() {
+            return vec![];
+        }
+        let Ok(items) = d.GetResults() else { return vec![] };
+        let count = items.GetCount().unwrap_or(0);
+        (0..count).filter_map(|i| items.GetItemAt(i).ok()).filter_map(|it| it.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)).collect()
+    }
+}
+
 /// Where the pointer is while a colour is being picked: x above, y below.
 static AT: AtomicI64 = AtomicI64::new(0);
 static STATE: AtomicU8 = AtomicU8::new(IDLE);

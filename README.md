@@ -9,6 +9,10 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 
 > **State: 0.5, early.** It runs, and it is careful with your taskbar, but it is young, so expect
 > rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
+>
+> **This copy** adds desktop collections, which the official builds do not have yet. Update checks are off by
+> default so an official update cannot replace them; switch them on under *Settings → About* only if you mean
+> to give up the collections and go back to the official program.
 
 ## What it does
 
@@ -46,6 +50,13 @@ closer look and draw on it. If you do nothing, it goes away by itself, and is in
 of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
 its file is, or uninstalls it.
 
+**Desktop collections** gather the shortcuts and files on your desktop into glass capsules. Five built-in collections
+sort the shortcuts by their names, and files that are not shortcuts get a collection of their own. Right-click a
+collection's title to add apps from anywhere; right-click a shortcut or an app in Start to move it to a collection or
+hide it. Drag a collection by its title to put it where you like; Smooth remembers the place. Under *Settings → Desktop
+organizer* you can show or hide all collections, make, rename and delete collections, reset their places, and bring
+hidden items back. The built-in five sort automatically; any collection you make is filled by hand.
+
 **Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
@@ -61,7 +72,7 @@ mode, colour picker, night light, and the icons other programs keep in the notif
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
-Colours follow the wallpaper. There is a dark and a light theme, English and Polish, keyboard control everywhere, names
+Colours follow the wallpaper. There is a dark and a light theme, English, Polish and Chinese, keyboard control everywhere, names
 and values for screen readers, and no movement when Windows is told to show no animations.
 
 | Keys | |

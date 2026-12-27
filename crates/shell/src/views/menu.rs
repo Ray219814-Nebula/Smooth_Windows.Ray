@@ -30,6 +30,7 @@ pub fn question(st: &State, id: &str) -> String {
 fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
+    let files = st.desktop.files();
     match m {
         Menu::App(id) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
@@ -54,6 +55,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
             v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
+            v.push(None);
+            v.extend(search::collection(st, &crate::desktop::key_of(id)).into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
             if open {
                 v.push(None);
                 v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
@@ -82,8 +85,37 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::File(path) => {
-            vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
+            let mut v = vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))];
+            if crate::desktop::app_like(path) {
+                v.push(None);
+                v.extend(search::collection(st, &crate::desktop::key_of_path(path)).into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
+            }
+            if st.desktop.lists(path) {
+                if v.last().is_some_and(|l| l.is_some()) {
+                    v.push(None);
+                }
+                v.push(i(g::HIDE, tr("Hide from the collections"), Act::DeskHide { key: crate::desktop::key_of_path(path) }));
+            }
+            v
         }
+        Menu::DeskGroup(group) => {
+            let mut v = vec![];
+            if *group < files {
+                v.push(i(g::ADD, tr("Add apps…"), Act::DeskAdd(*group)));
+            }
+            let n = st.desktop.excluded.len();
+            if n > 0 {
+                if !v.is_empty() {
+                    v.push(None);
+                }
+                let label = tr("Show the hidden items ({})").replace("{}", &n.to_string());
+                v.push(i(g::RESTART, &label, Act::DeskUnhide));
+            }
+            v
+        }
+        Menu::DeskTo { key, at } => (0..files)
+            .map(|n| Some(Item { glyph: if *at == Some(n) { g::CHECK } else { g::PIN }, label: st.desktop.names[n].clone(), act: Act::DeskPin { key: key.clone(), group: n }, bad: false }))
+            .collect(),
         Menu::Bar => {
             let mut v = vec![];
             if st.update.newer().is_some() {

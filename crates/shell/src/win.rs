@@ -29,6 +29,7 @@ pub enum Ev {
     Release(isize, Button, i32, i32),
     /// The mouse was taken away in the middle of a drag.
     Lost,
+    DesktopPress(std::time::Instant, i32, i32),
     Wheel(isize, i32, i32, i32),
     Key(u16),
     Char(char),
@@ -218,6 +219,28 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
 pub const CLASS: PCWSTR = w!("SmoothShell");
 const HOST: PCWSTR = w!("SmoothShellHost");
 
+pub struct DesktopMouse(HHOOK);
+
+impl DesktopMouse {
+    pub fn listen() -> Result<Self> {
+        unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(desktop_mouse), None, 0).map(Self) }
+    }
+}
+
+impl Drop for DesktopMouse {
+    fn drop(&mut self) {
+        let _ = unsafe { UnhookWindowsHookEx(self.0) };
+    }
+}
+
+unsafe extern "system" fn desktop_mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 && w.0 == WM_LBUTTONDOWN as usize {
+        let point = (*(l.0 as *const MSLLHOOKSTRUCT)).pt;
+        push(Ev::DesktopPress(std::time::Instant::now(), point.x, point.y));
+    }
+    CallNextHookEx(None, code, w, l)
+}
+
 pub fn register() -> Result<()> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
@@ -288,6 +311,28 @@ pub fn visible(h: isize, on: bool) {
         let _ = ShowWindow(hwnd(h), if on { SW_SHOWNOACTIVATE } else { SW_HIDE });
     }
 }
+/// The two desktop windows stay above Explorer's desktop, below ordinary apps.
+pub fn desktop_order(show: isize, input: isize) {
+    unsafe {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        let shell = GetShellWindow();
+        let (draw, hit) = (hwnd(show), hwnd(input));
+        if shell.is_invalid() {
+            return;
+        }
+        let prev = |h| GetWindow(h, GW_HWNDPREV).unwrap_or(HWND_BOTTOM);
+        if prev(shell) == draw && prev(draw) == hit {
+            return;
+        }
+        let mut anchor = prev(shell);
+        while anchor == draw || anchor == hit {
+            anchor = prev(anchor);
+        }
+        let _ = SetWindowPos(hit, Some(anchor), 0, 0, 0, 0, flags);
+        let _ = SetWindowPos(draw, Some(hit), 0, 0, 0, 0, flags);
+    }
+}
+
 pub fn raise(h: isize) {
     unsafe {
         let _ = SetWindowPos(hwnd(h), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);

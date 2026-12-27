@@ -66,6 +66,8 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
+    /// Programs or shortcuts picked to join a collection of the desktop.
+    DeskAdd(usize, Vec<String>),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
 }
@@ -477,6 +479,17 @@ pub fn choose_icon(link: &Link, id: String) {
     thread("icon", move || {
         if let Some(p) = crate::pick::file() {
             link.send(Msg::ChosenIcon(id, p));
+        }
+    });
+}
+
+/// Ask for programs or shortcuts, then put them in a collection of the desktop.
+pub fn choose_apps(link: &Link, group: usize) {
+    let link = link.clone();
+    thread("apps", move || {
+        let v = crate::pick::apps();
+        if !v.is_empty() {
+            link.send(Msg::DeskAdd(group, v));
         }
     });
 }

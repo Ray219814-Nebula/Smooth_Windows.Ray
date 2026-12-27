@@ -55,7 +55,7 @@ choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
-choice!(Lang { Auto, En, Pl });
+choice!(Lang { Auto, En, Pl, Zh });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
@@ -116,6 +116,61 @@ impl Island {
     }
 }
 
+/// The five collections whose members are sorted by their names. Their positions are fixed in the
+/// list, so pins stay valid when collections are added after them.
+pub const DESK_GROUPS: [&str; 5] = ["开发", "学习", "音乐", "游戏", "常用"];
+pub const DESK_FILE: &str = "文件";
+/// The most collections one can have, the five above included.
+pub const MAX_DESK_GROUPS: usize = 12;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeskPin {
+    /// A file path, or an app id from the Start menu.
+    pub key: String,
+    pub group: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeskGroup {
+    pub name: String,
+    /// Top-left corner on the desktop, in units of the interface, when moved by hand.
+    pub pos: Option<[f32; 2]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeskFile {
+    pub name: String,
+    pub pos: Option<[f32; 2]>,
+}
+impl Default for DeskFile {
+    fn default() -> Self {
+        Self { name: DESK_FILE.into(), pos: None }
+    }
+}
+
+/// The desktop's collections. They are read from the desktop; pins say where a thing was put by hand.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Desk {
+    /// The collections for apps, the five above first, then any the user made.
+    pub groups: Vec<DeskGroup>,
+    /// The collection for the files that are not shortcuts.
+    pub file: DeskFile,
+    pub pins: Vec<DeskPin>,
+    /// Things that were taken out of the collections and should stay out.
+    pub hidden: Vec<String>,
+    /// Whether the collections are shown on the desktop at all.
+    pub enabled: bool,
+}
+impl Default for Desk {
+    fn default() -> Self {
+        Self { groups: DESK_GROUPS.iter().map(|n| DeskGroup { name: (*n).into(), pos: None }).collect(), file: DeskFile::default(), pins: vec![], hidden: vec![], enabled: true }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -129,6 +184,7 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub desk: Desk,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -300,7 +356,9 @@ impl Default for General {
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
-            updates: true,
+            // This build has desktop collections the official releases do not have; an official update
+            // would replace them. The switch is still in Settings → About for anyone who wants it.
+            updates: false,
         }
     }
 }
@@ -419,6 +477,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            desk: section(&t, "desk"),
         };
         c.repair();
         c
@@ -438,6 +497,38 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        // The five built-in collections are always there; any more come after them.
+        while self.desk.groups.len() < DESK_GROUPS.len() {
+            let i = self.desk.groups.len();
+            self.desk.groups.push(DeskGroup { name: DESK_GROUPS[i].into(), pos: None });
+        }
+        self.desk.groups.truncate(MAX_DESK_GROUPS);
+        for (i, g) in self.desk.groups.iter_mut().enumerate() {
+            g.name = g.name.trim().chars().take(16).collect();
+            if g.name.is_empty() {
+                g.name = if i < DESK_GROUPS.len() { DESK_GROUPS[i].into() } else { "新收纳夹".into() };
+            }
+            if g.pos.is_some_and(|p| !p[0].is_finite() || !p[1].is_finite()) {
+                g.pos = None;
+            }
+        }
+        self.desk.file.name = self.desk.file.name.trim().chars().take(16).collect();
+        if self.desk.file.name.is_empty() {
+            self.desk.file.name = DESK_FILE.into();
+        }
+        if self.desk.file.pos.is_some_and(|p| !p[0].is_finite() || !p[1].is_finite()) {
+            self.desk.file.pos = None;
+        }
+        // A pin to a group that is not an app group does nothing; one key twice would fight itself.
+        let groups = self.desk.groups.len();
+        self.desk.pins.retain(|p| !p.key.is_empty() && p.group < groups);
+        let mut seen = std::collections::HashSet::new();
+        let mut pins = std::mem::take(&mut self.desk.pins);
+        pins.retain(|p| seen.insert(p.key.to_lowercase()));
+        self.desk.pins = pins;
+        self.desk.hidden.retain(|k| !k.is_empty());
+        let mut seen = std::collections::HashSet::new();
+        self.desk.hidden.retain(|k| seen.insert(k.to_lowercase()));
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -464,6 +555,45 @@ mod tests {
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(saved.bar.middle_click_closes);
         assert!(!saved.bar.magnify);
+    }
+
+    #[test]
+    fn collections_remember_where_things_were_put() {
+        let mut c = Config::default();
+        c.desk.pins.push(DeskPin { key: r"C:\Users\me\Desktop\Steam.lnk".into(), group: 3 });
+        c.desk.pins.push(DeskPin { key: "app:Notepad".into(), group: 4 });
+        c.desk.hidden.push(r"C:\Users\me\Desktop\桌面整理.lnk".into());
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        let bad = Config::parse("[desk]\npins = [{ key = \"a\", group = 9 }, { key = \"b\", group = 1 }, { key = \"B\", group = 2 }, { key = \"\", group = 0 }]\nhidden = [\"\", \"c\", \"C\"]");
+        assert_eq!(bad.desk.pins, [DeskPin { key: "b".into(), group: 1 }]);
+        assert_eq!(bad.desk.hidden, ["c"]);
+    }
+
+    #[test]
+    fn collections_have_names_and_places() {
+        let c = Config::default();
+        assert_eq!(c.desk.groups.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), DESK_GROUPS);
+        assert!(c.desk.enabled && c.desk.file.name == DESK_FILE);
+        let c = Config::parse(
+            "[desk]\nenabled = false\ngroups = [{name='开发'},{name='学习'},{name='音乐'},{name='游戏'},{name='常用'},{name='工作', pos=[100.0, 20.0]}]\npins = [{key='app:x', group=5}]\n",
+        );
+        assert_eq!(c.desk.groups.len(), 6);
+        assert_eq!((c.desk.groups[5].name.as_str(), c.desk.groups[5].pos), ("工作", Some([100.0, 20.0])));
+        assert_eq!(c.desk.pins[0].group, 5);
+        assert!(!c.desk.enabled && c.desk.file.name == DESK_FILE);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        let mut many = Config::default();
+        for i in 0..20 {
+            many.desk.groups.push(DeskGroup { name: format!("G{i}"), pos: None });
+        }
+        many.desk.pins.push(DeskPin { key: "x".into(), group: 15 });
+        many.repair();
+        assert_eq!(many.desk.groups.len(), MAX_DESK_GROUPS);
+        assert!(many.desk.pins.is_empty(), "pins to a collection that was cut away are gone");
+        let fixed = Config::parse("[desk]\ngroups = [{name='  '},{name=''},{name='音乐'},{name=''},{name=''},{name=''}]");
+        assert_eq!(fixed.desk.groups[0].name, "开发");
+        assert_eq!(fixed.desk.groups[3].name, "游戏");
+        assert_eq!(fixed.desk.groups[5].name, "新收纳夹");
     }
 
     #[test]

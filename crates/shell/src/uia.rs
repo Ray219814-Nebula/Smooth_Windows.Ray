@@ -76,6 +76,7 @@ fn snap(win: isize) -> Rc<Snap> {
 const GROUP: usize = 0x7ffff;
 fn surface_no(s: Slot) -> usize {
     match s {
+        Slot::Desk(i) => 4 + Island::ALL.len() + i,
         Slot::Menu => 1,
         Slot::Sheet => 2,
         Slot::Pop => 3,
@@ -94,6 +95,13 @@ pub fn decode(id: usize) -> Option<(Slot, Place)> {
         1 => Slot::Menu,
         2 => Slot::Sheet,
         3 => Slot::Pop,
+        n if n >= 4 + Island::ALL.len() => {
+            let i = n - 4 - Island::ALL.len();
+            if i > smooth_core::config::MAX_DESK_GROUPS {
+                return None;
+            }
+            Slot::Desk(i)
+        }
         n => Slot::Bar(*Island::ALL.get(n.checked_sub(4)?)?),
     };
     let n = id & 0x3ffff;
@@ -105,7 +113,7 @@ pub fn publish(a: &App) {
     let all = a.screens.iter().map(|s| {
         let mut out = Snap::default();
         let slots = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(s.bar.iter().map(|b| Slot::Bar(b.0)));
-        for slot in slots {
+        for slot in slots.chain((0..a.st.desktop.names.len()).map(Slot::Desk)) {
             let Some(f) = s.surface(slot).filter(|_| !matches!(slot, Slot::Bar(i) if !s.side.shows(i))) else { continue };
             let group = surface_no(slot) << 20 | GROUP;
             let px = |r: Rect| crate::surface::px(r, s.scale);

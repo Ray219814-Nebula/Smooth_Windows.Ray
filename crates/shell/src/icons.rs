@@ -12,6 +12,9 @@ pub const FACE: &str = "face:";
 /// Pictures to look at closely: only a few of them are kept.
 pub const BIG: &str = "big:";
 
+/// The picture of the Windows account that is in use.
+pub const ACCOUNT: &str = "account:";
+
 /// Slow; runs on a worker thread.
 pub fn load(key: &str) -> Option<Pixels> {
     if let Some(p) = key.strip_prefix("preview:") {
@@ -22,6 +25,9 @@ pub fn load(key: &str) -> Option<Pixels> {
     }
     if let Some(p) = key.strip_prefix("wall:") {
         return image::load(p, 280).ok();
+    }
+    if key == ACCOUNT {
+        return apps::account_picture();
     }
     if let Some(p) = key.strip_prefix(FACE) {
         return image::load(p, 128).ok();

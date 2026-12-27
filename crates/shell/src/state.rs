@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 /// Something that can be shown in a piece of glass.
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
+    Desk(usize, bool),
     Island(Island),
     Home,
     Start,
@@ -69,6 +70,13 @@ pub enum Menu {
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
+    /// Which collection of the desktop an app or a file goes to. `at` is where it is now.
+    DeskTo {
+        key: String,
+        at: Option<usize>,
+    },
+    /// The group itself: what can be done with what was hidden from the collections.
+    DeskGroup(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +85,7 @@ pub enum Page {
     Look,
     Bar,
     Home,
+    Desk,
     Search,
     Alerts,
     Keys,
@@ -86,7 +95,7 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Desk, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,6 +123,10 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The name of a collection on the desktop.
+    DeskGroup(usize),
+    /// The name of the file collection.
+    DeskFile,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -154,6 +167,29 @@ pub enum Act {
     Unpin(String),
     StartPin(String, bool),
     Uninstall(String),
+    /// Put an app or a file in a collection of the desktop.
+    DeskPin {
+        key: String,
+        group: usize,
+    },
+    /// Choose programs or shortcuts from anywhere and put them in a collection.
+    DeskAdd(usize),
+    /// Take it out of the collections: a desktop file returns to where its name puts it.
+    DeskUnpin {
+        key: String,
+    },
+    /// Keep a thing out of the collections altogether.
+    DeskHide {
+        key: String,
+    },
+    /// Let everything that was hidden back into the collections.
+    DeskUnhide,
+    /// Add a collection that is filled by hand.
+    DeskGroupAdd,
+    /// Remove a collection that the user made.
+    DeskGroupRemove(usize),
+    /// Put every collection back to its default place.
+    DeskResetPositions,
     HideApp(String),
     ChooseIcon(String),
     ResetIcon(String),
@@ -333,6 +369,7 @@ pub enum Pill {
 }
 
 pub struct State {
+    pub desktop: crate::desktop::Desktop,
     pub cfg: Config,
     pub look: os::util::SystemLook,
     pub pal: Palette,
@@ -427,7 +464,9 @@ impl State {
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
+        let desktop = crate::desktop::Desktop::from_desk(&cfg.desk);
         State {
+            desktop,
             pal: Palette::new(true, accent, cfg.look.tint),
             cfg,
             look,

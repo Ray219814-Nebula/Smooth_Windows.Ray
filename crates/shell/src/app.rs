@@ -36,6 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    Desktop,
     Minute,
     Second,
     Stats,
@@ -237,6 +238,8 @@ impl App {
         let gfx = Gfx::new()?;
         gfx.shared.set_family(&cfg.look.font);
         let mut st = State::new(cfg, look);
+        // Leave room for the existing icon columns during a side-by-side migration.
+        st.desktop.alongside = file("desktop-alongside").exists();
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
@@ -327,6 +330,7 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        a.at(Tick::Desktop, now);
         a.arrived();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
@@ -511,6 +515,12 @@ impl App {
 
     fn tick(&mut self, t: Tick) {
         match t {
+            Tick::Desktop => {
+                if self.st.desktop.visibility(true, Instant::now()) {
+                    self.dirty |= topic::VIEW;
+                }
+                self.after(Tick::Desktop, 1000);
+            }
             Tick::Minute => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
@@ -563,6 +573,9 @@ impl App {
             }
             Tick::Haul => self.haul(),
             Tick::Look => {
+                for screen in &self.screens {
+                    screen.pin_desktop();
+                }
                 self.look_around();
                 self.after(Tick::Look, 2000);
             }
@@ -668,6 +681,11 @@ impl App {
 
     fn event(&mut self, e: Ev) {
         match e {
+            Ev::DesktopPress(now, x, y) => {
+                if self.st.desktop.press(now, x, y) {
+                    self.dirty |= topic::VIEW;
+                }
+            }
             Ev::Active(h, on) => {
                 if !self.screens.iter().any(|s| s.input == h) {
                     return;
@@ -1062,6 +1080,11 @@ impl App {
             Msg::ChosenIcon(id, path) => self.set(move |c| {
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
+            Msg::DeskAdd(group, paths) => {
+                for path in paths {
+                    self.desk_pin(crate::desktop::key_of_path(&path), group);
+                }
+            }
             Msg::Picked(p) => self.picked(p),
         }
     }
@@ -1071,10 +1094,11 @@ impl App {
     /// Everything about how it looks: language, colours, motion.
     pub fn look(&mut self) {
         let (cfg, sys) = (&self.st.cfg, self.st.look);
-        smooth_core::i18n::set_polish(match cfg.general.language {
-            Lang::Auto => sys.polish,
-            Lang::En => false,
-            Lang::Pl => true,
+        smooth_core::i18n::set_lang(match cfg.general.language {
+            Lang::Auto => smooth_core::i18n::Lang::parse(smooth_platform::util::ui_language()),
+            Lang::En => smooth_core::i18n::Lang::En,
+            Lang::Pl => smooth_core::i18n::Lang::Pl,
+            Lang::Zh => smooth_core::i18n::Lang::Zh,
         });
         let dark = match cfg.look.theme {
             Theme::Dark => true,
@@ -1378,6 +1402,7 @@ impl App {
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(full),
             });
+            let side = if self.st.desktop.hidden && panel.is_none() && !menu && self.revealed.is_none() { Side::Gone } else { side };
             if s.side != side {
                 let from = self.along(&self.screens[n]);
                 self.screens[n].step_aside(&self.st, self.motion, side, from);
@@ -1575,6 +1600,7 @@ impl App {
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
+                self.desk_drafts();
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
             }
@@ -1989,6 +2015,11 @@ impl App {
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);
         }
+        if was.desk != now.desk {
+            self.st.desktop.configure(&now.desk);
+            let now = std::time::Instant::now();
+            self.st.desktop.visibility(true, now);
+        }
         self.dirty = topic::ALL;
     }
 
@@ -2044,6 +2075,9 @@ impl App {
     }
 }
 
+#[cfg(test)]
+mod desktop_check;
+
 /// Start the interface and stay in it until the end.
 pub fn start(run: Run) -> Result<()> {
     unsafe { RoInitialize(RO_INIT_SINGLETHREADED)? };
@@ -2052,6 +2086,8 @@ pub fn start(run: Run) -> Result<()> {
         unsafe { CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })? };
     // For dragging things onto the bar.
     unsafe { windows::Win32::System::Ole::OleInitialize(None)? };
-    App::new(run)?.main_loop();
+    let mut app = App::new(run)?;
+    let _mouse = win::DesktopMouse::listen()?;
+    app.main_loop();
     Ok(())
 }

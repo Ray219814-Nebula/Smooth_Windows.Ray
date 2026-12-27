@@ -39,6 +39,8 @@ pub enum Grab {
     /// An app being moved along the bar.
     App(String, isize),
     Island(Island),
+    /// A collection being moved by its title: which one, and where it was grabbed.
+    Desk(usize, f32, f32),
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -54,7 +56,7 @@ const NOTCH: f32 = 92.0;
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
-        self.screens.iter().position(|s| s.input == win)
+        self.screens.iter().position(|s| s.input == win || s.desktop_input() == Some(win))
     }
 
     pub fn input(&mut self, e: Ev) {
@@ -88,6 +90,11 @@ impl App {
         if self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
             return;
         }
+        // The glow belongs to the edge itself, not to whatever happens to sit near it: a toast
+        // above the bar must not keep calling the bar back.
+        if !self.at_edge(&self.screens[n]) {
+            return;
+        }
         let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;
         self.screens[n].touched(&self.st, self.motion, x);
         self.after(Tick::Reveal, 30);
@@ -103,7 +110,10 @@ impl App {
         if matches!(self.grab, Grab::Window) {
             return self.haul();
         }
-        self.at_the_edge(n);
+        // Only the taskbar's input strip can summon the edge glow.
+        if h == self.screens[n].input {
+            self.at_the_edge(n);
+        }
         let (x, y) = self.screens[n].point(x, y);
         match &self.grab {
             Grab::None => {
@@ -126,6 +136,17 @@ impl App {
                     return;
                 }
                 match (slot, drag.clone()) {
+                    (Slot::Desk(g), Some(mark)) if far > APP_DRAG && mark == crate::desktop::DRAG => {
+                        let g = *g;
+                        let r = crate::desktop::bounds(&self.st.desktop, &self.gfx.shared, self.screens[n].ctx, g, self.st.desktop.expanded == Some(g));
+                        let (ox, oy) = (*px - r.x, *py - r.y);
+                        self.hide_tip();
+                        self.grab = Grab::Desk(g, ox, oy);
+                        if let Some(pos) = self.st.desktop.pos.get_mut(g) {
+                            *pos = Some([(x - ox).max(0.), (y - oy).max(0.)]);
+                        }
+                        self.dirty |= topic::VIEW;
+                    }
                     (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG => {
                         let place = *place;
                         self.hide_tip();
@@ -170,6 +191,13 @@ impl App {
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
+            }
+            Grab::Desk(g, dx, dy) => {
+                let (g, dx, dy) = (*g, *dx, *dy);
+                if let Some(p) = self.st.desktop.pos.get_mut(g) {
+                    *p = Some([(x - dx).max(0.), (y - dy).max(0.)]);
+                }
+                self.dirty |= topic::VIEW;
             }
             Grab::Window => {}
         }
@@ -220,6 +248,14 @@ impl App {
     pub fn point(&mut self, n: usize, at: Option<(f32, f32)>) {
         let win = self.screens[n].input;
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).map(|(s, p)| (win, s, p));
+        let expanded = match hit {
+            Some((_, Slot::Desk(i), _)) => Some(i),
+            _ => None,
+        };
+        if expanded != self.st.desktop.expanded {
+            self.st.desktop.expanded = expanded;
+            self.dirty |= topic::VIEW;
+        }
         self.pointer = at.map(|(x, y)| (win, x, y));
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
         if hit == self.hover {
@@ -470,6 +506,11 @@ impl App {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Desk(g, ..) => {
+                if let Some(pos) = self.st.desktop.pos.get(g).copied().flatten() {
+                    self.desk_place(g, pos);
+                }
+            }
             Grab::Window => self.drop_window(),
             _ => {}
         }
@@ -497,6 +538,11 @@ impl App {
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
+            }
+            Grab::Desk(g, ..) => {
+                if let Some(pos) = self.st.desktop.pos.get(g).copied().flatten() {
+                    self.desk_place(g, pos);
+                }
             }
             Grab::Window => {
                 self.shown.cargo = None;
