@@ -280,6 +280,10 @@ impl App {
                     Session::ShutDown => util::session::shut_down(),
                 }
             }
+            Act::ShowDesktop => {
+                self.close(false);
+                util::session::show_desktop();
+            }
 
             Act::Wifi(on) => {
                 self.st.net.wifi = Some(on);

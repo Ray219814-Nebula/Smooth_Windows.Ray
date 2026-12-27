@@ -230,6 +230,8 @@ pub enum Act {
     Slide(Slide),
     Result(usize),
     Session(Session),
+    /// Minimise everything and show the desktop.
+    ShowDesktop,
     Wifi(bool),
     Bluetooth(bool),
     Connect(String, bool),

@@ -536,6 +536,7 @@ Side board = Panel boczny
 Show the side board = Pokaż panel boczny
 Clock, weather, music and what is next = Zegar, pogoda, muzyka i to, co dalej
 Nothing playing = Nic nie gra
+Show desktop = Pokaż pulpit
 Whose activity? = Czyja aktywność?
 Notebooks = Notebooki
 Datasets = Zbiory danych

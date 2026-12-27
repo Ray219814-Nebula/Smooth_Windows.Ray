@@ -327,6 +327,18 @@ pub mod session {
     use windows::Win32::System::Shutdown::*;
     use windows::Win32::System::Threading::*;
 
+    pub fn show_desktop() {
+        // Win+D after the panel has had a moment to get out of the way.
+        use windows::Win32::UI::Input::KeyboardAndMouse::*;
+        let press = |v: VIRTUAL_KEY, up: bool| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: 0, ..Default::default() } },
+        };
+        std::thread::spawn(move || unsafe {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            SendInput(&[press(VK_LWIN, false), press(VK_D, false), press(VK_D, true), press(VK_LWIN, true)], size_of::<INPUT>() as i32);
+        });
+    }
     pub fn lock() {
         unsafe {
             let _ = LockWorkStation();

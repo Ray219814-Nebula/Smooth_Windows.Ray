@@ -537,6 +537,7 @@ Side board = 右侧仪表盘
 Show the side board = 在桌面右侧显示仪表盘
 Clock, weather, music and what is next = 时钟、天气、音乐和接下来的安排
 Nothing playing = 没有正在播放的内容
+Show desktop = 显示桌面
 Whose activity? = 看谁的动态？
 Notebooks = Notebooks
 Datasets = 数据集
