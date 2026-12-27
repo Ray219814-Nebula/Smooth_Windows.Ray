@@ -518,6 +518,9 @@ impl App {
     fn tick(&mut self, t: Tick) {
         match t {
             Tick::Desktop => {
+                if !self.run.hands_off && self.st.cfg.general.replace_taskbar && taskbar::hidden() {
+                    wins::fit_codex_edge();
+                }
                 if self.st.desktop.visibility(true, Instant::now()) {
                     self.dirty |= topic::VIEW;
                 }

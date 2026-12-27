@@ -591,3 +591,38 @@ mod tests {
         assert!(!overlay_style(WS_EX_TOPMOST));
     }
 }
+
+// Explorer auto-hide can leave a Chromium reveal edge even with a hidden tray.
+// Only compensate the measured Codex inset, never grow an already adjusted rect.
+pub fn fit_codex_edge() {
+    unsafe extern "system" fn visit(h: HWND, _: LPARAM) -> BOOL {
+        unsafe {
+            if IsWindowVisible(h).as_bool() && IsZoomed(h).as_bool() && !IsIconic(h).as_bool() {
+                fit_edge(h);
+            }
+        }
+        true.into()
+    }
+    unsafe { let _ = EnumWindows(Some(visit), LPARAM(0)); }
+}
+
+fn fit_edge(h: HWND) {
+    unsafe {
+        let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut r = RECT::default();
+        let mut f = RECT::default();
+        if !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m).as_bool()
+            || m.rcWork != m.rcMonitor || GetWindowRect(h, &mut r).is_err() || r != m.rcMonitor
+            || DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut f as *mut _ as _, size_of::<RECT>() as u32).is_err()
+            || f.left != r.left || f.top != r.top || f.right != r.right || r.bottom - f.bottom != 2 {
+            return;
+        }
+        let Some(path) = process_path(pid(h)) else { return };
+        let path = path.to_ascii_lowercase();
+        if path.contains(r"\windowsapps\openai.codex_") && path.ends_with(r"\app\chatgpt.exe")
+            && IsZoomed(h).as_bool() && !IsIconic(h).as_bool() {
+            let _ = SetWindowPos(h, None, 0, 0, r.right-r.left, r.bottom-r.top+2,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        }
+    }
+}
