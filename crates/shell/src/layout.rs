@@ -26,7 +26,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
-        ctx.apps = fit_apps(n, bar::SLOT, least, room);
+        // Leave the remaining tasks accessible through the existing overflow panel.
+        ctx.apps = fit_apps(n, bar::SLOT, least, room).min(4);
         // A little room for the account island: give up one app slot before dropping GitHub.
         let floor = if items.iter().any(|i| i.kind == Island::Github) { 3 } else { 4 };
         if ctx.apps >= n.min(floor) && room >= least {
