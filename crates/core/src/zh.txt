@@ -531,3 +531,4 @@ Taken out of the collections = 被移出收纳夹的项目
 Show = 显示
 No files on the desktop = 桌面暂无文件
 Recycle Bin = 回收站
+Add = 添加

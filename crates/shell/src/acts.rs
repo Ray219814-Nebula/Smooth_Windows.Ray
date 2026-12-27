@@ -613,7 +613,7 @@ impl App {
     /// Fields that hold a setting take effect when they are left.
     pub fn commit_field(&mut self) {
         let Some(f) = self.st.field else { return };
-        let t: String = self.st.draft(f).trim().chars().take(16).collect();
+        let t = self.st.draft(f).trim().to_string();
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
@@ -623,7 +623,7 @@ impl App {
                 self.set(|c| c.feeds.github = name)
             }
             Field::DeskGroup(i) => {
-                let name = if t.is_empty() { self.st.cfg.desk.groups.get(i).map(|g| g.name.clone()).unwrap_or_default() } else { t };
+                let name: String = if t.is_empty() { self.st.cfg.desk.groups.get(i).map(|g| g.name.clone()).unwrap_or_default() } else { t.chars().take(16).collect() };
                 self.st.drafts.insert(f, TextBox::new(&name));
                 self.set(|c| {
                     if let Some(g) = c.desk.groups.get_mut(i) {
@@ -632,7 +632,7 @@ impl App {
                 });
             }
             Field::DeskFile => {
-                let name = if t.is_empty() { self.st.cfg.desk.file.name.clone() } else { t };
+                let name: String = if t.is_empty() { self.st.cfg.desk.file.name.clone() } else { t.chars().take(16).collect() };
                 self.st.drafts.insert(f, TextBox::new(&name));
                 self.set(|c| c.desk.file.name = name);
             }

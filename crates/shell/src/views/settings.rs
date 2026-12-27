@@ -143,6 +143,17 @@ impl List<'_, '_, '_> {
                 [title, sub].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
         }
     }
+    /// A field with a button next to it, for the things one pastes and confirms.
+    fn field_button(&mut self, title: &str, sub: &str, f: Field, hint: &str, label: &str, act: Act) {
+        let fw = (self.a.w - 2.0 * ROW_PAD) * 0.36;
+        let bw = 86.0;
+        let Some(q) = self.row(title, sub, fw + bw + 8.0) else { return };
+        self.ui.field(rect(q.right() - fw - bw - 8.0, q.cy() - 17.0, fw, 34.0), f, hint, None, 13.0);
+        if let Some(s) = self.ui.out.spots.last_mut() {
+            s.detail = title.into();
+        }
+        self.ui.button(rect(q.right() - bw, q.cy() - 16.0, bw, 32.0), None, label, Kind::Normal, act);
+    }
     /// A collection's name, and a button to delete it when the user made it.
     fn desk_row(&mut self, f: Field, title: &str, sub: &str, name: &str, remove: Option<Act>) {
         let fw = (self.a.w - 2.0 * ROW_PAD) * 0.36;
@@ -468,7 +479,7 @@ fn rows(l: &mut List, p: Page) {
                     })),
                 );
             }
-            l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
+            l.field_button(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…", tr("Add"), Act::Submit(Field::Calendar));
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
         }

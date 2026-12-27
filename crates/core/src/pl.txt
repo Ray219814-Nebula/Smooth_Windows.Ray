@@ -530,3 +530,4 @@ Taken out of the collections = Rzeczy usunięte z kolekcji
 Show = Pokaż
 No files on the desktop = Brak plików na pulpicie
 Recycle Bin = Kosz
+Add = Dodaj
