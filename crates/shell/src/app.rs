@@ -1509,6 +1509,8 @@ impl App {
             None => self.here(),
         });
         let island = match &what {
+            // Kaggle lives inside the GitHub capsule, so its card opens above that one.
+            What::Widget(Island::Kaggle) if self.screen(monitor).is_some_and(|s| s.island(Island::Kaggle).is_none()) => Island::Github,
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
