@@ -408,23 +408,23 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Github => {
             let key = if c.dark { "github:white" } else { "github:black" };
-            f.add(16.0, |ui, r| {
+            f.add(14.0, |ui, r| {
                 if let Some(mark) = ui.st.icon(key) {
-                    ui.p.image(&mark, r.center(15.0, 15.0), 2.0, 1.0);
+                    ui.p.image(&mark, r.center(14.0, 14.0), 2.0, 1.0);
                 }
             });
-            f.gap(8.0);
+            f.gap(6.0);
             for i in (0..7).rev() {
                 let level = st.github.iter().find(|d| d.0 == day.add(-i)).map_or(0, |d| d.1);
-                f.add(10.0, |ui, r| ui.p.fill(r.center(10.0, 10.0), 3.0, level_color(&c, level)));
-                f.gap(if i > 0 { 3.0 } else { 0.0 });
+                f.add(8.0, |ui, r| ui.p.fill(r.center(8.0, 8.0), 2.5, level_color(&c, level)));
+                f.gap(if i > 0 { 2.0 } else { 0.0 });
             }
             if !st.cfg.feeds.kaggle.is_empty() {
-                f.gap(8.0);
-                f.add(16.0, |ui, r| {
-                    let mark = r.center(16.0, 16.0);
+                f.gap(6.0);
+                f.add(14.0, |ui, r| {
+                    let mark = r.center(14.0, 14.0);
                     if let Some(k) = ui.st.icon(crate::icons::KAGGLE) {
-                        ui.p.image(&k, mark, 3.5, 1.0);
+                        ui.p.image(&k, mark, 3.0, 1.0);
                     }
                     ui.spot(mark, "Kaggle", 12.0, Act::Toggle(What::Widget(Island::Kaggle))).detail = "Kaggle".into();
                 });
