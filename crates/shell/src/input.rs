@@ -249,7 +249,7 @@ impl App {
         let win = self.screens[n].input;
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).map(|(s, p)| (win, s, p));
         let expanded = match hit {
-            Some((_, Slot::Desk(i), _)) => Some(i),
+            Some((_, Slot::Desk(i), _)) if i < self.st.desktop.names.len() => Some(i),
             _ => None,
         };
         if expanded != self.st.desktop.expanded {

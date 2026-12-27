@@ -150,6 +150,10 @@ impl Desktop {
     pub fn files(&self) -> usize {
         self.app_groups()
     }
+    /// The extra surface after the collections: the board on the right.
+    pub fn board(&self) -> usize {
+        self.names.len()
+    }
     /// Read the collections from the configuration, without looking at the desktop yet.
     pub fn from_desk(desk: &Desk) -> Desktop {
         let mut d = Desktop::default();
@@ -284,6 +288,12 @@ fn tile_start(sh: &Shared, name: &str) -> f32 {
 }
 
 pub fn bounds(d: &Desktop, sh: &Shared, ctx: Ctx, i: usize, open: bool) -> Rect {
+    if i == d.board() {
+        let (w, h) = (340.0_f32.min(ctx.w - 32.0), 300.0_f32.min(ctx.h - 120.0));
+        let x = (ctx.w - w - 26.0).clamp(0.0, (ctx.w - w).max(0.0));
+        let y = (ctx.h - 96.0 - h).max(432.0).min((ctx.h - h - 24.0).max(24.0));
+        return rect(x, y, w, h);
+    }
     let name = d.names.get(i).map(String::as_str).unwrap_or("");
     let count = d.items.get(i).map_or(0, Vec::len) as f32;
     if i == d.files() {
@@ -313,6 +323,10 @@ pub fn bounds(d: &Desktop, sh: &Shared, ctx: Ctx, i: usize, open: bool) -> Rect 
 }
 
 pub fn draw(ui: &mut Ui, i: usize, open: bool) {
+    if i == ui.st.desktop.board() {
+        crate::views::board::draw(ui);
+        return;
+    }
     let area = ui.p.area();
     let c = ui.c;
     let files = ui.st.desktop.files();

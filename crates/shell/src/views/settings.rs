@@ -313,6 +313,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Desk => {
             l.section(tr("Collections"));
             l.toggle(tr("Show collections on the desktop"), tr("Turn off to take them all off the desktop"), cfg.desk.enabled, |c| c.desk.enabled ^= true);
+            l.toggle(tr("Show the side board"), tr("Clock, weather, music and what is next"), cfg.desk.board, |c| c.desk.board ^= true);
             l.note(tr("Drag a collection by its title on the desktop to move it. Its place is remembered."));
             for (i, g) in cfg.desk.groups.iter().enumerate() {
                 let title = tr("Collection {}").replace("{}", &(i + 1).to_string());

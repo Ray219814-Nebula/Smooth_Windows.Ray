@@ -373,7 +373,8 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
         if let Some(layer) = self.desktop_layer.as_ref().filter(|_| st.desktop.visible && !self.kept_off) {
-            for i in 0..st.desktop.names.len() {
+            let count = st.desktop.board() + usize::from(st.cfg.desk.board);
+            for i in 0..count {
                 let open = st.desktop.expanded == Some(i);
                 let r = crate::desktop::bounds(&st.desktop, &sh, self.ctx, i, open);
                 let what = What::Desk(i, open);
@@ -381,14 +382,20 @@ impl Overlay {
                     let spring = if open { motion.panel() } else { motion.retreat() };
                     surface.update(&cx, &what, r, dirty, spring)?;
                 } else {
-                    let anchor = if i == st.desktop.files() { (1., 0.) } else { (0., 0.) };
+                    let anchor = if i == st.desktop.board() {
+                        (1., 0.5)
+                    } else if i == st.desktop.files() {
+                        (1., 0.)
+                    } else {
+                        (0., 0.)
+                    };
                     let surface = Surface::new(&cx, &self.style, size, &what, r, anchor)?;
                     layer.root.Children()?.InsertAtBottom(&surface.glass.root)?;
                     surface.glass.pop_in(px(r, self.scale).center_point(), motion.popover())?;
                     self.desk.push(surface);
                 }
             }
-            while self.desk.len() > st.desktop.names.len() {
+            while self.desk.len() > count {
                 let s = self.desk.pop().unwrap();
                 s.glass.pop_out(motion.popover())?;
                 self.leaving.push((s, None));

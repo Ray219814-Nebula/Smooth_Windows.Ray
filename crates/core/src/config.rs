@@ -178,10 +178,12 @@ pub struct Desk {
     pub hidden: Vec<String>,
     /// Whether the collections are shown on the desktop at all.
     pub enabled: bool,
+    /// The clock, weather, music and next-event board on the right of the desktop.
+    pub board: bool,
 }
 impl Default for Desk {
     fn default() -> Self {
-        Self { groups: DESK_GROUPS.iter().map(|n| DeskGroup { name: (*n).into(), pos: None }).collect(), file: DeskFile::default(), pins: vec![], hidden: vec![], enabled: true }
+        Self { groups: DESK_GROUPS.iter().map(|n| DeskGroup { name: (*n).into(), pos: None }).collect(), file: DeskFile::default(), pins: vec![], hidden: vec![], enabled: true, board: false }
     }
 }
 

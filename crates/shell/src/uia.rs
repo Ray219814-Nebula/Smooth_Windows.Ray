@@ -113,7 +113,7 @@ pub fn publish(a: &App) {
     let all = a.screens.iter().map(|s| {
         let mut out = Snap::default();
         let slots = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(s.bar.iter().map(|b| Slot::Bar(b.0)));
-        for slot in slots.chain((0..a.st.desktop.names.len()).map(Slot::Desk)) {
+        for slot in slots.chain((0..a.st.desktop.board() + usize::from(a.st.cfg.desk.board)).map(Slot::Desk)) {
             let Some(f) = s.surface(slot).filter(|_| !matches!(slot, Slot::Bar(i) if !s.side.shows(i))) else { continue };
             let group = surface_no(slot) << 20 | GROUP;
             let px = |r: Rect| crate::surface::px(r, s.scale);

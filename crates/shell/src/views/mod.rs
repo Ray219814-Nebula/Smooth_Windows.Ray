@@ -1,5 +1,6 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
+pub mod board;
 pub mod clips;
 pub mod home;
 pub mod menu;
@@ -50,6 +51,7 @@ pub mod topic {
 pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
+        What::Desk(i, _) if *i == st.desktop.board() => tr("Side board").into(),
         What::Desk(i, _) => st.desktop.names.get(*i).cloned().unwrap_or_default(),
         What::Home => tr("Home").into(),
         What::Start => tr("Start").into(),
@@ -71,10 +73,11 @@ pub fn title(st: &State, w: &What) -> String {
     }
 }
 
-pub fn topics(w: &What) -> u32 {
+pub fn topics(st: &State, w: &What) -> u32 {
     use smooth_core::config::Island as I;
     use topic::*;
     match w {
+        What::Desk(i, _) if *i == st.desktop.board() => VIEW | ICONS | CLOCK | WEATHER | MEDIA | AGENDA | STATS,
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Tray) => TRAY | ICONS,

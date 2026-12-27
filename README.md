@@ -57,6 +57,10 @@ hide it. Drag a collection by its title to put it where you like; Smooth remembe
 organizer* you can show or hide all collections, make, rename and delete collections, reset their places, and bring
 hidden items back. The built-in five sort automatically; any collection you make is filled by hand.
 
+**The side board** sits at the right of the desktop when switched on under *Settings → Desktop organizer*: a large
+clock, the weather, the song that is playing, the next event, and processor and memory use. It is part of the desktop,
+so it appears when the other windows are out of the way.
+
 **Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
