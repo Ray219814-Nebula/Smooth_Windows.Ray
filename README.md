@@ -17,7 +17,7 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 ## What it does
 
 **The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits, GitHub
-activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
+activity, Kaggle activity, screen time, wallpaper. Drag islands and apps to reorder them. Icons grow under the pointer, windows show live
 previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
 screen, at the bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only
 while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
@@ -158,6 +158,7 @@ else talks to the network only once you switch it on:
 | New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
+| Kaggle activity | your public profile and notebook activity, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
 

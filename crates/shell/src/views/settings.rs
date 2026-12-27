@@ -205,6 +205,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
         Island::Github => "GitHub",
+        Island::Kaggle => "Kaggle",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
     }
@@ -274,7 +275,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
-            for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
+            for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray && *i != Island::Kaggle) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
             }
@@ -482,6 +483,7 @@ fn rows(l: &mut List, p: Page) {
             l.field_button(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…", tr("Add"), Act::Submit(Field::Calendar));
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+            l.field("Kaggle", tr("Shows public Kaggle activity"), Field::Kaggle, tr("User name"));
         }
         Page::Privacy => {
             l.section(tr("What stays here"));

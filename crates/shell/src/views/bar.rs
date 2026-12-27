@@ -101,6 +101,7 @@ fn detail(st: &State, i: Island) -> String {
             let today = st.github.iter().find(|d| d.0 == st.today()).map_or(0, |d| d.2);
             format!("GitHub, {} {}", today, tr("today"))
         }
+        Island::Kaggle => st.kaggle.as_ref().map_or_else(|| "Kaggle".to_string(), |k| format!("Kaggle, {}, {} {}", k.display, k.notebooks, tr("Notebooks"))),
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         _ => String::new(),
     }
@@ -137,6 +138,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
+        Island::Kaggle => w("Kaggle"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::Status | Island::Apps | Island::Tray => None,
@@ -414,6 +416,30 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(8.0);
             for i in (0..7).rev() {
                 let level = st.github.iter().find(|d| d.0 == day.add(-i)).map_or(0, |d| d.1);
+                f.add(10.0, |ui, r| ui.p.fill(r.center(10.0, 10.0), 3.0, level_color(&c, level)));
+                f.gap(if i > 0 { 3.0 } else { 0.0 });
+            }
+            if !st.cfg.feeds.kaggle.is_empty() {
+                f.gap(8.0);
+                f.add(16.0, |ui, r| {
+                    let mark = r.center(16.0, 16.0);
+                    if let Some(k) = ui.st.icon(crate::icons::KAGGLE) {
+                        ui.p.image(&k, mark, 3.5, 1.0);
+                    }
+                    ui.spot(mark, "Kaggle", 12.0, Act::Toggle(What::Widget(Island::Kaggle))).detail = "Kaggle".into();
+                });
+            }
+        }
+        Island::Kaggle => {
+            f.add(16.0, |ui, r| {
+                if let Some(mark) = ui.st.icon(crate::icons::KAGGLE) {
+                    ui.p.image(&mark, r.center(16.0, 16.0), 3.5, 1.0);
+                }
+            });
+            f.gap(8.0);
+            for i in (0..7).rev() {
+                let count = st.kaggle.as_ref().and_then(|k| k.activity.iter().find(|a| a.0 == day.add(-i)).map(|a| a.1)).unwrap_or(0);
+                let level = count.min(4) as u8;
                 f.add(10.0, |ui, r| ui.p.fill(r.center(10.0, 10.0), 3.0, level_color(&c, level)));
                 f.gap(if i > 0 { 3.0 } else { 0.0 });
             }

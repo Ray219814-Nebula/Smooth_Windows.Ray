@@ -18,6 +18,9 @@ pub const ACCOUNT: &str = "account:";
 /// The GitHub mark, in the shade that reads on the current theme.
 pub const GITHUB: &str = "github:";
 
+/// Kaggle's K mark.
+pub const KAGGLE: &str = "kaggle:";
+
 /// Slow; runs on a worker thread.
 pub fn load(key: &str) -> Option<Pixels> {
     if let Some(p) = key.strip_prefix("preview:") {
@@ -39,6 +42,9 @@ pub fn load(key: &str) -> Option<Pixels> {
             _ => include_bytes!("../res/github-white.png"),
         };
         return image::decode(bytes, 32).ok();
+    }
+    if key == KAGGLE {
+        return image::decode(include_bytes!("../res/kaggle.png"), 64).ok();
     }
     if let Some(p) = key.strip_prefix(FACE) {
         return image::load(p, 128).ok();

@@ -122,6 +122,44 @@ pub fn contributions(html: &str) -> Vec<(Date, u8, u32)> {
     out
 }
 
+/// A public Kaggle profile and the days it made notebooks.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Kaggle {
+    pub user: String,
+    pub display: String,
+    pub tier: String,
+    pub notebooks: u32,
+    pub datasets: u32,
+    pub competitions: u32,
+    pub activity: Vec<(Date, u32)>,
+}
+
+pub fn kaggle_profile(json: &str) -> Option<Kaggle> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let n = |k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0).min(u32::MAX as u64) as u32;
+    let user = s("userName");
+    if user.is_empty() {
+        return None;
+    }
+    Some(Kaggle { user, display: s("displayName"), tier: s("performanceTier"), notebooks: n("totalKernels"), datasets: n("totalDatasets"), competitions: n("totalCompetitions"), activity: vec![] })
+}
+
+/// Kaggle's activity answer only lists days with something on them.
+pub fn kaggle_activity(json: &str) -> Vec<(Date, u32)> {
+    let v: Value = serde_json::from_str(json).unwrap_or_default();
+    v["activities"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| {
+            let date = Date::parse(a.get("date")?.as_str()?.get(..10)?)?;
+            let n = a.get("totalScriptsCount").and_then(Value::as_u64).unwrap_or(0).min(u32::MAX as u64) as u32;
+            Some((date, n))
+        })
+        .collect()
+}
+
 /// `"key" "value"` pairs anywhere in a Valve KeyValues file.
 pub fn vdf<'a>(text: &'a str, key: &str) -> Vec<&'a str> {
     text.lines()

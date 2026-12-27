@@ -607,7 +607,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github | Field::DeskGroup(_) | Field::DeskFile => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::Kaggle | Field::DeskGroup(_) | Field::DeskFile => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -621,6 +621,11 @@ impl App {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
                 self.set(|c| c.feeds.github = name)
+            }
+            Field::Kaggle => {
+                // A pasted address of the profile is fine too; Kaggle names may have a hyphen or underscore.
+                let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
+                self.set(|c| c.feeds.kaggle = name)
             }
             Field::DeskGroup(i) => {
                 let name: String = if t.is_empty() { self.st.cfg.desk.groups.get(i).map(|g| g.name.clone()).unwrap_or_default() } else { t.chars().take(16).collect() };

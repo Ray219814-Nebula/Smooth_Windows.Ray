@@ -70,6 +70,7 @@ pub enum Tick {
     Weather,
     Calendars,
     Github,
+    Kaggle,
     Limits,
     Agents,
     /// Is there a new version?
@@ -327,7 +328,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Kaggle, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.at(Tick::Desktop, now);
@@ -638,6 +639,12 @@ impl App {
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
+            Tick::Kaggle => {
+                if !self.st.cfg.feeds.kaggle.is_empty() {
+                    jobs::kaggle(&self.link, &self.st.cfg.feeds.kaggle);
+                    self.after(Tick::Kaggle, 30 * 60_000);
+                }
+            }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
@@ -726,7 +733,7 @@ impl App {
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
-                for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
+                for t in [Tick::Weather, Tick::Calendars, Tick::Github, Tick::Kaggle] {
                     self.later(t, 8000);
                 }
                 let _ = self.to.net.send(net::Cmd::Refresh);
@@ -1028,6 +1035,10 @@ impl App {
             Msg::Github(v) => {
                 st.github = v;
                 self.dirty |= topic::GITHUB;
+            }
+            Msg::Kaggle(v) => {
+                st.kaggle = v;
+                self.dirty |= topic::KAGGLE;
             }
             Msg::Limits(accounts, found) => {
                 if st.accounts != accounts || st.found != found {
@@ -1597,7 +1608,7 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::Kaggle, &c.feeds.kaggle)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.desk_drafts();
@@ -2005,6 +2016,10 @@ impl App {
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();
             self.later(Tick::Github, 0);
+        }
+        if was.feeds.kaggle != now.feeds.kaggle {
+            self.st.kaggle = None;
+            self.later(Tick::Kaggle, 0);
         }
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();

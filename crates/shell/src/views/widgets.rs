@@ -32,6 +32,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
+            Island::Kaggle => (400.0, 240.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -132,6 +133,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
+        Island::Kaggle => kaggle(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
@@ -399,6 +401,51 @@ fn streak(st: &State, today: Date) -> u64 {
     // Today does not break the streak until it is over.
     let start = if n(today) > 0 { 0 } else { 1 };
     (start..400i64).take_while(|i| n(today.add(-i)) > 0).count() as u64
+}
+
+fn kaggle(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let user = &st.cfg.feeds.kaggle;
+    title(ui, &mut a, "Kaggle", user);
+    let Some(k) = st.kaggle.as_ref().filter(|_| !user.is_empty()) else {
+        ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::PERSON, if user.is_empty() { tr("Whose activity?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));
+        ui.button(a.cut_bottom(36.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Feeds)));
+        return;
+    };
+    let row = a.cut_top(56.0).columns(3, 8.0);
+    for (r, (l, v)) in row.into_iter().zip([(tr("Notebooks"), k.notebooks), (tr("Datasets"), k.datasets), (tr("Competitions"), k.competitions)]) {
+        ui.card(r);
+        ui.text(&v.to_string(), rect(r.x + 13.0, r.y + 7.0, r.w - 20.0, 24.0), 18.0, 600, c.text);
+        ui.text(l, rect(r.x + 13.0, r.y + 31.0, r.w - 20.0, 16.0), 11.5, 400, c.dim);
+    }
+    a.cut_top(12.0);
+    let mut line = a.cut_top(24.0);
+    let display = if k.display.is_empty() { &k.user } else { &k.display };
+    ui.text(display, line.cut_left(220.0), 14.0, 600, c.text);
+    ui.right(&kaggle_tier(&k.tier), line, 12.5, 400, c.dim);
+    a.cut_top(8.0);
+    let mut legend = a.cut_top(22.0);
+    ui.text(tr("Last 7 days"), legend.cut_left(100.0), 12.0, 400, c.dim);
+    let (side, gap) = (20.0, 6.0);
+    let mut x = legend.right() - (7.0 * side + 6.0 * gap);
+    for i in (0..7).rev() {
+        let count = k.activity.iter().find(|a| a.0 == st.today().add(-i)).map_or(0, |a| a.1);
+        ui.p.fill(rect(x, legend.cy() - side / 2.0, side, side), 5.0, level_color(&c, count.min(4) as u8));
+        x += side + gap;
+    }
+    ui.button(a.cut_bottom(36.0), None, tr("Open Kaggle"), Kind::Normal, Act::Url(format!("https://www.kaggle.com/{}", k.user)));
+}
+
+fn kaggle_tier(tier: &str) -> String {
+    match tier.to_ascii_uppercase().as_str() {
+        "NOVICE" => tr("Novice").into(),
+        "CONTRIBUTOR" => tr("Contributor").into(),
+        "EXPERT" => tr("Expert").into(),
+        "MASTER" => tr("Master").into(),
+        "GRANDMASTER" => tr("Grandmaster").into(),
+        "" => tr("Unranked").into(),
+        _ => tier.to_string(),
+    }
 }
 
 fn screen(ui: &mut Ui, mut a: Rect) {

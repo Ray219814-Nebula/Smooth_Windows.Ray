@@ -54,6 +54,7 @@ pub enum Msg {
     Towns(Vec<Town>),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
+    Kaggle(Option<feeds::Kaggle>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
@@ -357,6 +358,27 @@ pub fn github(link: &Link, user: &str) {
         if let Ok(t) = os::web::get(&url) {
             link.send(Msg::Github(feeds::contributions(&t)));
         }
+    });
+}
+
+/// Kaggle's public profile and notebook activity. Neither call needs a login or a key.
+pub fn kaggle(link: &Link, user: &str) {
+    if user.is_empty() || !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return;
+    }
+    let user = user.to_string();
+    let link = link.clone();
+    thread("kaggle", move || {
+        let body = format!(r#"{{"userName":"{user}"}}"#);
+        let profile = os::web::post_json("https://www.kaggle.com/api/i/users.ProfileService/GetProfile", &body).ok().and_then(|j| feeds::kaggle_profile(&j));
+        let Some(mut k) = profile else {
+            link.send(Msg::Kaggle(None));
+            return;
+        };
+        if let Ok(j) = os::web::post_json("https://www.kaggle.com/api/i/users.ProfileService/GetUserActivity", &body) {
+            k.activity = feeds::kaggle_activity(&j);
+        }
+        link.send(Msg::Kaggle(Some(k)));
     });
 }
 
