@@ -31,6 +31,10 @@ impl App {
             self.close_menu();
         }
         match a {
+            Act::Life(op, id, n) => {
+                crate::life::act(op, &id, n);
+                self.dirty |= topic::AGENDA;
+            }
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.

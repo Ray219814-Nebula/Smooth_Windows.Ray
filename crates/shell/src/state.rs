@@ -155,6 +155,7 @@ pub type Change = Rc<dyn Fn(&mut Config)>;
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
+    Life(&'static str, String, i64),
     None,
     Open(What),
     Toggle(What),

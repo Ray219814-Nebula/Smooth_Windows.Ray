@@ -518,6 +518,12 @@ impl App {
     fn tick(&mut self, t: Tick) {
         match t {
             Tick::Desktop => {
+                if crate::life::refresh() { self.dirty |= topic::AGENDA; }
+                if let Some(title) = crate::life::due_notice() {
+                    self.dirty |= topic::AGENDA;
+                    self.toast(notify::Note { id: 0, app: "Life".into(), aumid: "Smooth.Life".into(),
+                        title, body: "到时间了，可在生活面板完成或延后".into(), at: util::now(), face: None, link: None });
+                }
                 if !self.run.hands_off && self.st.cfg.general.replace_taskbar && taskbar::hidden() {
                     wins::fit_codex_edge();
                 }

@@ -1,13 +1,8 @@
-//! The board on the right of the desktop: the hour, the weather, music and what comes next.
-use super::bar::{degrees, greeting, music_color, percent, sky_glyph};
+use super::bar::greeting;
 use crate::state::*;
 use crate::ui::*;
-use smooth_compose::Align;
-use smooth_core::date::{clock, minutes};
 use smooth_core::i18n::{long_date, tr};
 use smooth_core::rect;
-use smooth_platform::media::Cmd;
-
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(22.0, 20.0);
@@ -22,101 +17,82 @@ pub fn draw(ui: &mut Ui) {
     let mut header = rect(head.x + 16.0, head.y, head.w - 16.0, head.h);
     ui.text(&greeting(st), header.cut_left((header.w - 130.0).max(0.0)), 13.0, 500, c.dim);
     ui.right(&long_date(day), header, 12.0, 400, c.faint);
-    let spot = ui.spot(head, tr("Move"), 10.0, Act::None);
+    ui.spot(header, tr("Add to today"), 10.0, Act::AgendaAdd);
+    let spot = ui.spot(rect(head.x, head.y, head.w - header.w, head.h), tr("Move"), 10.0, Act::None);
     spot.drag = Some(crate::desktop::DRAG.into());
 
-    a.cut_top(8.0);
-    let hour = a.cut_top(92.0);
-    ui.text(&st.clock(minutes(st.now)), hour, 76.0, 600, c.text);
-    ui.spot(hour, tr("Home"), 14.0, Act::Open(What::Home)).detail = tr("Home").into();
-
-    let mut weather = a.cut_top(30.0);
-    if let Some(w) = &st.weather {
-        ui.p.text(sky_glyph(w.sky, w.day), weather.cut_left(28.0), Ui::style(21.0, 400, c.text, Align::Left));
-        weather.cut_left(4.0);
-        ui.text(&degrees(st, w.temp), weather.cut_left(60.0), 16.0, 600, c.text);
-        if let Some(town) = &st.cfg.weather.town {
-            ui.right(&town.name, weather, 12.5, 400, c.dim);
-        }
-        ui.spot(weather, tr("Weather"), 10.0, Act::Toggle(What::Weather));
-    } else {
-        ui.text("—", rect(weather.x, weather.y + 4.0, 40.0, 22.0), 14.0, 400, c.faint);
-    }
-
-    a.cut_top(14.0);
-    let line = a.cut_top(1.0);
-    ui.p.fill(line, 0.5, c.faint.alpha(0.35));
-    a.cut_top(14.0);
-
-    let music = a.cut_top(124.0);
-    let cover = rect(music.x, music.y, 92.0, 92.0);
-    if let Some(t) = &st.track {
-        match &st.cover {
-            Some(k) => ui.p.image(&k.1, cover, 14.0, 1.0),
-            None => {
-                ui.p.fill(cover, 14.0, c.track);
-                ui.p.icon(g::HEADPHONES, cover, 30.0, c.dim);
-            }
-        }
-        let mut text = rect(cover.right() + 16.0, music.y + 4.0, (music.right() - cover.right() - 16.0).max(0.0), 84.0);
-        ui.text(&t.title, text.cut_top(28.0), 15.5, 600, c.text);
-        ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, text.cut_top(20.0), 12.5, 400, c.dim);
-        ui.spot(music, tr("Home"), 12.0, Act::Open(What::Home));
-        let keys = rect(cover.right() + 16.0, music.y + 52.0, (music.right() - cover.right() - 16.0).max(0.0), 32.0);
-        super::home::transport_keys(ui, keys, t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
-        if t.duration > 0.0 {
-            let v = (t.now() / t.duration).clamp(0.0, 1.0) as f32;
-            let bar = rect(music.x, music.y + 108.0, music.w, 4.0);
-            ui.p.fill(bar, 2.0, c.track);
-            if v > 0.0 {
-                ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(3.0), 4.0), 2.0, music_color(st));
-            }
-        }
-        ui.spot(cover, if t.playing { tr("Pause") } else { tr("Play") }, 10.0, Act::Media(Cmd::Toggle));
-        if t.duration > 0.0 && t.can_seek {
-            let line = rect(music.x, music.y + 98.0, music.w, 20.0);
-            let s = ui.spot(line, tr("Position"), 0.0, Act::Slide(Slide::Seek));
-            s.role = Role::Slider;
-            s.glow = None;
-            s.value = (t.now() / t.duration).clamp(0.0, 1.0) as f32;
-        }
-    } else {
-        ui.p.fill(cover, 14.0, c.track);
-        ui.p.icon(g::HEADPHONES, cover, 30.0, c.dim);
-        ui.text(tr("Nothing playing"), rect(cover.right() + 16.0, music.y + 32.0, (music.right() - cover.right() - 16.0).max(0.0), 24.0), 13.5, 400, c.dim);
-    }
-
-    a.cut_top(14.0);
-    let line = a.cut_top(1.0);
-    ui.p.fill(line, 0.5, c.faint.alpha(0.35));
+    use crate::life::{snapshot, time};
+    let v = snapshot();
+    let now = smooth_platform::util::now() * 1000;
     a.cut_top(12.0);
-
-    let mut today = a.cut_top(20.0);
-    ui.text(tr("Today"), today.cut_left((today.w - 26.0).max(0.0)), 12.0, 600, c.dim);
-    ui.icon_button(today.cut_right(22.0), g::ADD, tr("Add to today"), Act::AgendaAdd);
-    let mut next = a.cut_top(30.0);
-    if let Some((start, end, title, _, _)) = st.agenda(day).into_iter().find(|e| e.1.max(e.0) > st.now) {
-        ui.p.icon(g::CALENDAR, next.cut_left(16.0), 12.0, c.dim);
-        next.cut_left(6.0);
-        let when = if end - start >= 86400 { tr("All day").to_string() } else { clock(minutes(start), st.h24()) };
-        ui.text(&when, next.cut_left(64.0), 12.0, 600, c.dim);
-        ui.text(&title, next, 13.0, 400, c.text);
-        ui.spot(next, tr("Home"), 10.0, Act::Open(What::Home));
-    } else {
-        let hit = next;
-        ui.p.icon(g::CALENDAR, next.cut_left(16.0), 12.0, c.dim);
-        next.cut_left(6.0);
-        ui.text(tr("Nothing planned"), next, 13.0, 400, c.faint);
-        ui.spot(hit, tr("Add to today"), 10.0, Act::AgendaAdd);
+    let mut tabs = a.cut_top(36.0);
+    for (label, focus) in [("专注", true), ("琐事", false)] {
+        ui.button(tabs.cut_left(139.0), None, label, if focus == v.mode { Kind::Primary } else { Kind::Normal }, Act::Life("mode", String::new(), focus as i64));
+        tabs.cut_left(8.0);
     }
-
-    let mut foot = a.cut_bottom(22.0);
-    ui.p.icon(g::CPU, foot.cut_left(14.0), 12.0, c.faint);
-    foot.cut_left(3.0);
-    ui.text(&percent(st.stats.cpu), foot.cut_left(38.0), 11.5, 500, c.faint);
-    foot.cut_left(10.0);
-    ui.p.icon(g::MEMORY, foot.cut_left(14.0), 12.0, c.faint);
-    foot.cut_left(3.0);
-    let memory = if st.stats.mem_total > 0 { st.stats.mem_used as f32 / st.stats.mem_total as f32 } else { 0.0 };
-    ui.text(&percent(memory), foot.cut_left(38.0), 11.5, 500, c.faint);
+    a.cut_top(10.0);
+    ui.text(&v.heading, a.cut_top(34.0), 21.0, 600, c.text);
+    ui.text(&v.info, a.cut_top(24.0), 12.0, 400, c.dim);
+    a.cut_top(10.0);
+    let mut foot = a.cut_bottom(78.0);
+    let mut label = foot.cut_top(32.0);
+    if v.mode {
+        ui.button(label.cut_left(138.0), None, "切换时段", Kind::Quiet, Act::Life("next", String::new(), 0));
+    }
+    if v.pages > 1 {
+        ui.button(label.cut_right(132.0), None, &format!("下一页  {}/{}", v.page + 1, v.pages), Kind::Quiet, Act::Life("page", String::new(), 0));
+    }
+    foot.cut_top(6.0);
+    let mut row = foot.cut_top(38.0);
+    ui.button(row.cut_left(139.0), Some(g::ADD), "专注时段", Kind::Normal, Act::Life("edit", String::new(), 1));
+    ui.button(row.cut_right(139.0), Some(g::ADD), "记琐事", Kind::Normal, Act::Life("edit", String::new(), 0));
+    if v.rows.is_empty() {
+        let panel = a.inset(0.0, 12.0);
+        ui.p.fill(panel, 18.0, c.accent.alpha(0.08));
+        let mut content = panel.inset(16.0, 20.0);
+        ui.p.icon(g::CALENDAR, content.cut_top(32.0).cut_left(24.0), 18.0, c.accent);
+        content.cut_top(8.0);
+        ui.text(if v.mode { "从一段想保护的时间开始" } else { "暂时没有待处理的琐事" }, content.cut_top(30.0), 16.0, 600, c.text);
+        ui.text(if v.mode { "点「专注时段」填写时间和待办" } else { "这段时间留给自己" }, content.cut_top(24.0), 12.0, 400, c.dim);
+    }
+    let h = (a.h / 3.0).min(64.0);
+    for t in v.rows {
+        let id = t["id"].as_str().unwrap_or("");
+        let card = a.cut_top(h).inset(0.0, 3.0);
+        ui.p.fill(card, 13.0, c.accent.alpha(0.09));
+        let mut r = card.inset(9.0, 0.0);
+        let name = t["title"].as_str().unwrap_or("");
+        if t["kind"] == "item" {
+            let done = t["checked"] == true;
+            ui.text(if done { "✓" } else { "○" }, r.cut_left(25.0), 17.0, 600, c.accent);
+            ui.text(name, r, 14.0, 500, if done { c.faint } else { c.text });
+            ui.spot(card, name, 12.0, Act::Life("check", id.into(), t["index"].as_i64().unwrap_or(0)));
+        } else if v.mode {
+            ui.text("时段待办", r.cut_left(150.0), 14.0, 600, c.text);
+            ui.button(r, None, "编辑时段", Kind::Quiet, Act::Life("edit", id.into(), 1));
+        } else {
+            let num = |k: &str| t[k].as_i64().unwrap_or(0);
+            let slot = num("slot");
+            let limit = num("limit");
+            let due = num("due");
+            ui.button(r.cut_right(51.0).center(51.0, 32.0), None, "完成", Kind::Normal, Act::Life("done", id.into(), 0));
+            if due > 0 && due <= now {
+                ui.button(r.cut_right(54.0).center(54.0, 32.0), None, "+15分", Kind::Quiet, Act::Life("later", id.into(), 15));
+            }
+            let sub = if limit == 0 {
+                "待标注当天专注".into()
+            } else if slot == 0 {
+                format!("时间不足 · {} 前", time(limit))
+            } else if slot > now + 1000 {
+                format!("建议 {} · {}分", time(slot), num("minutes"))
+            } else if limit < i64::MAX {
+                format!("{} 前 · {}分", time(limit), num("minutes"))
+            } else {
+                format!("现在可做 · {}分", num("minutes"))
+            };
+            ui.text(name, rect(r.x, r.cy() - 21.0, r.w - 3.0, 22.0), 14.0, 600, c.text);
+            ui.text(&sub, rect(r.x, r.cy() + 1.0, r.w - 3.0, 19.0), 11.5, 400, if slot == 0 { c.bad } else { c.accent });
+            ui.spot(r, "编辑琐事", 10.0, Act::Life("edit", id.into(), 0));
+        }
+    }
 }
