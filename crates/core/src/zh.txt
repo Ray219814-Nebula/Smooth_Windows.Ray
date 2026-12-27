@@ -540,6 +540,7 @@ Clock, weather, music and what is next = 时钟、天气、音乐和接下来的
 Nothing playing = 没有正在播放的内容
 Show desktop = 显示桌面
 Add to today = 添加到今天
+Add to this day = 添加到这一天
 Move = 移动
 Whose activity? = 看谁的动态？
 Notebooks = Notebooks

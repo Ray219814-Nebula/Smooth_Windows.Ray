@@ -103,13 +103,11 @@ pub fn draw(ui: &mut Ui) {
         ui.text(&title, next, 13.0, 400, c.text);
         ui.spot(next, tr("Home"), 10.0, Act::Open(What::Home));
     } else {
-        let row = next;
-        ui.p.fill(row, 15.0, c.well);
-        let mut bar = row.inset(14.0, 0.0);
-        ui.p.icon(g::ADD, bar.cut_left(18.0), 15.0, c.dim);
-        bar.cut_left(8.0);
-        ui.text(tr("Add to today: lunch 13:00"), bar, 12.5, 400, c.faint);
-        ui.spot(row, tr("Add to today"), 14.0, Act::AgendaAdd);
+        let hit = next;
+        ui.p.icon(g::CALENDAR, next.cut_left(16.0), 12.0, c.dim);
+        next.cut_left(6.0);
+        ui.text(tr("Nothing planned"), next, 13.0, 400, c.faint);
+        ui.spot(hit, tr("Add to today"), 10.0, Act::AgendaAdd);
     }
 
     let mut foot = a.cut_bottom(22.0);

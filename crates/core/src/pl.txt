@@ -539,6 +539,7 @@ Clock, weather, music and what is next = Zegar, pogoda, muzyka i to, co dalej
 Nothing playing = Nic nie gra
 Show desktop = Pokaż pulpit
 Add to today = Dodaj do dzisiaj
+Add to this day = Dodaj do tego dnia
 Move = Przenieś
 Whose activity? = Czyja aktywność?
 Notebooks = Notebooki
