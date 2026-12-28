@@ -81,9 +81,17 @@ final class Store {
     }
     static void restore(Context c){
         for(JSONObject t:rows(c))if(!t.optBoolean("done"))schedule(c,t);
-        JobScheduler js=c.getSystemService(JobScheduler.class);
-        if(js.getPendingJob(71)==null)js.schedule(new JobInfo.Builder(71,new ComponentName(c,SyncJob.class))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(900000).build());
+        // A rejected periodic job must not prevent opening the local planner.
+        try{
+            JobScheduler js=c.getSystemService(JobScheduler.class);
+            if(js!=null && js.getPendingJob(71)==null){
+                int result=js.schedule(new JobInfo.Builder(71,new ComponentName(c,SyncJob.class))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(900000).build());
+                if(result!=JobScheduler.RESULT_SUCCESS)android.util.Log.w("SmoothLife","Periodic sync unavailable");
+            }
+        }catch(SecurityException | IllegalStateException | IllegalArgumentException ex){
+            android.util.Log.w("SmoothLife","Periodic sync unavailable; foreground sync remains active",ex);
+        }
     }
     static String read(InputStream in,int max)throws IOException{
         try(InputStream stream=in;ByteArrayOutputStream out=new ByteArrayOutputStream()){
