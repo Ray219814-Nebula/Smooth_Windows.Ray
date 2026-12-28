@@ -16,9 +16,9 @@ pub fn draw(ui: &mut Ui) {
     ui.spot(head, tr("Add to today"), 10.0, Act::AgendaAdd);
     let minutes = smooth_core::date::minutes(st.now);
     let clock = format!("{:02}:{:02}", minutes / 60, minutes % 60);
-    let height = (a.h - 350.0).clamp(42.0, 106.0);
+    let height = (a.h - 350.0).clamp(42.0, 94.0);
     let time_area = a.cut_top(height);
-    let size = (time_area.w * 0.82 * 100.0 / ui.p.measure(&clock, 100.0, 600).max(1.0)).min(height / 1.15);
+    let size = (time_area.w * 0.70 * 100.0 / ui.p.measure(&clock, 100.0, 600).max(1.0)).min(height / 1.15);
     ui.center(&clock, time_area, size, 600, c.text);
     for region in [welcome, time_area] {
         ui.spot(region, tr("Move"), 10.0, Act::None).drag = Some(crate::desktop::DRAG.into());
