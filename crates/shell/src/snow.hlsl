@@ -41,25 +41,66 @@ float3 eyelid(float3 col,float2 q,float2 axis,float2 size,float closed) {
     float lash=edge*(1-smoothstep(.08,.23,abs(d.y-lid)));
     return lerp(col,float3(.085,.052,.077),lash*closed)+float3(.14,.32,.27)*bell((d+.2)*6)*(1-closed)*(.68+.32*sin(3*t));
 }
+// Matte in scene coordinates. Keep the dark glass, blue snow and collar
+// visible through gaps between strands, even inside the wind envelope.
+float hairAlpha(float2 p, float3 rgb) {
+    float warm = rgb.r - rgb.b;
+    if (p.y < 90) {
+        float limit = 14 + 1.14*max(0,p.x-360);
+        float radius = length((p-float2(344,50))/float2(54,47));
+        return smoothstep(.76,.92,radius)*(1-smoothstep(limit,limit+3,p.y))*smoothstep(.035,.16,rgb.r);
+    }
+    if (p.x > 376) {
+        float gold = smoothstep(-.012,.018,warm)*smoothstep(.045,.12,rgb.r);
+        float rim = smoothstep(.46,.84,rgb.r)*smoothstep(-.045,.005,warm);
+        float aboveCoat = 1-smoothstep(205,214,p.y);
+        float outsideCoat = smoothstep(397,403,p.x-.25*p.y);
+        return max(gold, rim*max(aboveCoat,outsideCoat))*smoothstep(.04,.12,rgb.r);
+    }
+    float lock = smoothstep(-.045,-.005,warm)*smoothstep(.055,.13,rgb.r);
+    return lock*(1-smoothstep(308,315,p.y));
+}
+
+// Only composite moving hair over the stationary photograph. Extend nearby
+// background colours into the narrow areas uncovered by each moving lock.
+float3 hairOver(float2 p, float2 q, float3 base) {
+    float3 moving = sampleAt(q);
+    float alpha = hairAlpha(q,moving);
+    float uncovered = hairAlpha(p,base)*(1-alpha);
+    if (uncovered > .001) {
+        float2 behind = p + normalize(q-p)*5;
+        float3 fill = sampleAt(behind);
+        float3 dark = p.x<376 && p.y>90 ? float3(.045,.06,.092) : float3(.015,.019,.026);
+        fill = lerp(fill,dark,max(hairAlpha(behind,fill),smoothstep(.15,.38,fill.b)));
+        base = lerp(base,fill,hairAlpha(p,base));
+    }
+    return lerp(base,moving,alpha);
+}
+
 float4 ps(float4 position:SV_Position):SV_Target {
     float2 p=(position.xy-.5*viewport)/max(viewport.x/1280,viewport.y/720)+float2(640,360);
-    float2 q=p;
+    float3 col=sampleAt(p);
 
-    if(p.x<600) {
+    if(p.x<515 && p.x>236 && p.y<320) {
+        float2 q=p;
         // Keep the scarf and collar fixed along the two hair silhouettes.
         float a=mask(p,float2(450,213),float2(67,69))*smoothstep(145,239,p.y);
         float b=mask(p,float2(316,277),float2(75,62))*smoothstep(210,300,p.y);
-        a*=smoothstep(391,416,p.x)*(1-smoothstep(234,254,p.y));
+        a*=smoothstep(404,431,p.x)*(1-smoothstep(219,241,p.y));
+        // Anchor the inner curl where it overlaps the snow-covered lapel.
+        a*=smoothstep(0,16,p.x-430-.87*(p.y-195));
         float edgeX=clamp(316+1.35*(p.y-252),271,345);
         b*=(1-smoothstep(edgeX,edgeX+12,p.x))*smoothstep(267,303,p.x);
-        b*=1-smoothstep(302,318,p.y);
+        b*=(1-smoothstep(302,314,p.y))*smoothstep(258,288,p.y);
         float c=mask(p,float2(379,26),float2(76,52))*smoothstep(306,400,p.x);
-        float fringe=mask(p,float2(308,144),float2(76,37));
+        c*=smoothstep(347,389,p.x);
         float sway=gust(t-.004*p.y);
-        q.x-=a*12*sway+b*10*gust(t-.005*p.y+.7)+c*6*gust(t-.004*p.x)+fringe*1.35*sway;
-        q.y+=a*4*gust(t-.004*p.y-.17)+b*3*sway+c*4*sin(2.4*t)*smoothstep(0,23,p.y);
+        q.x-=a*6*sway+b*6*gust(t-.005*p.y+.7)+c*5*gust(t-.004*p.x);
+        q.y+=a*2*gust(t-.004*p.y-.17)+b*1.6*sway+c*4*sin(2.4*t)*smoothstep(0,23,p.y);
+        float travel=length(q-p);
+        if (travel>.001) col=lerp(col,hairOver(p,q,col),smoothstep(0,.65,travel));
     }
-    float3 col=sampleAt(q);
+
     float cycle=fmod(t,11.7);
     float blink=1-smoothstep(.018,.137,min(abs(cycle-3.3),abs(cycle-8.45)));
     if(p.x<400 && p.y<215) {
