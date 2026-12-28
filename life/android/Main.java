@@ -365,7 +365,7 @@ public class Main extends Activity {
         p.setBackground(glass(25,0x19FFFFFF,0x07FFFFFF));p.setPadding(px(17),px(10),px(17),px(10));return p;
     }
     void heading(String s){gap(tasks,14);text(tasks,s,14,DIM,6);}
-    void hero(String over,String big,String sub,boolean current){
+    void hero(String over,String big,String sub,boolean current,float fraction){
         gap(tasks,32);
         if(!current)text(tasks,over,15,ACC,4).setGravity(Gravity.CENTER);
         TextView h;
@@ -375,12 +375,26 @@ public class Main extends Activity {
             tasks.addView(live,new LinearLayout.LayoutParams(-1,-2));h=live;
         }else h=text(tasks,big,48,INK,0);
         h.setIncludeFontPadding(false);h.setTextColor(Color.WHITE);
-        h.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        h.setFontFeatureSettings("tnum");h.setGravity(Gravity.CENTER);h.setLetterSpacing(-.018f);
+        h.setTypeface(Typeface.create(Typeface.SANS_SERIF,650,false));
+        h.setFontFeatureSettings("tnum");h.setGravity(Gravity.CENTER);h.setLetterSpacing(-.028f);
         h.setSingleLine(true);h.setAutoSizeTextTypeUniformWithConfiguration(22,current?78:52,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         h.setHeight(px(current?108:80));
         text(tasks,sub,15,DIM,5).setGravity(Gravity.CENTER);
-        gap(tasks,30);
+        gap(tasks,22);
+        View track=new View(this){
+            final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+            protected void onDraw(Canvas c){
+                int count=Math.max(15,getWidth()/px(6));
+                p.setStrokeWidth(px(2));p.setStrokeCap(Paint.Cap.ROUND);
+                for(int j=0;j<=count;j++){
+                    float x=px(2)+(getWidth()-px(4))*j/(float)count;
+                    float height=j%5==0?px(8):px(4);
+                    p.setColor(j<=count*fraction?0xffc4baff:0x36ffffff);
+                    c.drawLine(x,px(12)-height,x,px(12)+height,p);
+                }
+            }
+        };
+        tasks.addView(track,new LinearLayout.LayoutParams(-1,px(24)));gap(tasks,15);
     }
     void empty(String title,Runnable f){
         TextView t=text(tasks,title,15,ACC,16);t.setGravity(Gravity.CENTER);click(t,f);
@@ -440,6 +454,7 @@ public class Main extends Activity {
         paintTab(focusTab,focusMode);paintTab(lifeTab,!focusMode);
         long now=Store.now();
         java.time.LocalDateTime local=Plan.local(now);
+        float elapsed=(local.getHour()*60+local.getMinute())/1440f;
         day.setText(local.format(java.time.format.DateTimeFormatter.ofPattern("M 月 d 日    EEEE",Locale.CHINA)));
         all.sort(Comparator.comparingLong(t->t.optLong("start")));
         List<JSONObject> ahead=new ArrayList<>(),past=new ArrayList<>();
@@ -450,14 +465,14 @@ public class Main extends Activity {
         long start=next==null?0:next.optLong("start"),end=next==null?0:next.optLong("end");
         if(focusMode){
             if(next==null){
-                hero("","","接下来，时间由你安排",true);
+                hero("","","接下来，时间由你安排",true,elapsed);
                 empty("安排一段专注时间",()->edit(true,null));
             }else{
                 boolean active=start<=now;
                 long mins=((active?end:start)-now+59999)/60000;
                 hero(active?"专注中 · 剩余":"下一段专注",active?mins+" 分钟":Plan.when(start),
                     active?Plan.when(start)+"   —   "+Plan.when(end):"至 "+Plan.when(end)+"   ·   共 "+((end-start)/60000)+" 分钟",
-                    false);
+                    false,active?(now-start)/(float)Math.max(1,end-start):elapsed);
                 focusCard(next,true);
                 if(ahead.size()>1)heading("接下来");
                 for(int i=1;i<ahead.size();i++)focusCard(ahead.get(i),false);
@@ -468,9 +483,9 @@ public class Main extends Activity {
                 if(history)for(int i=past.size()-1;i>=0;i--)focusCard(past.get(i),false);
             }
         }else{
-            if(next==null)hero("","","今天的时间，自由安排",true);
-            else if(start<=now)hero("当前专注至",Plan.when(end),"琐事安排在这段时间之后",false);
-            else hero("可用时间",(start-now)/60000+" 分钟","下一段专注   "+Plan.when(start),false);
+            if(next==null)hero("","","今天的时间，自由安排",true,elapsed);
+            else if(start<=now)hero("当前专注至",Plan.when(end),"琐事安排在这段时间之后",false,(now-start)/(float)Math.max(1,end-start));
+            else hero("可用时间",(start-now)/60000+" 分钟","下一段专注   "+Plan.when(start),false,elapsed);
             List<Plan.Job> jobs=Plan.assign(all,now);
             int previous=-1;LinearLayout box=null;
             for(Plan.Job j:jobs){
