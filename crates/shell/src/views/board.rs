@@ -9,16 +9,16 @@ pub fn draw(ui: &mut Ui) {
     let day = st.today();
 
     // The head is also the handle for moving the board.
-    let mut head = a.cut_top(24.0);
-    let welcome = head.cut_left(head.w * 0.54);
-    ui.text(&greeting(st), welcome, 13.0, 500, c.dim);
-    ui.right(&long_date(day), head, 12.0, 400, c.dim);
+    let mut head = a.cut_top(42.0);
+    let welcome = head.cut_top(23.0);
+    ui.text(&greeting(st), welcome, 15.0, 700, c.text);
+    ui.text(&long_date(day), head, 12.0, 400, c.dim);
     ui.spot(head, tr("Add to today"), 10.0, Act::AgendaAdd);
     let minutes = smooth_core::date::minutes(st.now);
     let clock = format!("{:02}:{:02}", minutes / 60, minutes % 60);
-    let height = (a.h - 350.0).clamp(42.0, 124.0);
+    let height = (a.h - 350.0).clamp(42.0, 106.0);
     let time_area = a.cut_top(height);
-    let size = ((time_area.w - 4.0) * 100.0 / ui.p.measure(&clock, 100.0, 600).max(1.0)).min(height / 1.15);
+    let size = (time_area.w * 0.82 * 100.0 / ui.p.measure(&clock, 100.0, 600).max(1.0)).min(height / 1.15);
     ui.center(&clock, time_area, size, 600, c.text);
     for region in [welcome, time_area] {
         ui.spot(region, tr("Move"), 10.0, Act::None).drag = Some(crate::desktop::DRAG.into());
