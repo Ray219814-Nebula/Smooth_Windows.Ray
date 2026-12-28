@@ -140,10 +140,19 @@ final class Store {
             byte[] bytes=send.toString().getBytes(StandardCharsets.UTF_8);
             h.setFixedLengthStreamingMode(bytes.length);
             try(OutputStream os=h.getOutputStream()){os.write(bytes);}
+            int status=h.getResponseCode();
+            if(status==403)return "配对凭据不匹配 · 请重新导入电脑配对文件";
+            if(status==400)return "电脑未接受任务数据 · 请检查两端版本";
+            if(status!=200)return "电脑同步服务返回错误 "+status;
             JSONArray result=new JSONArray(read(h.getInputStream(),4194304));
             for(int i=0;i<result.length();i++)save(c,result.getJSONObject(i));
             return "已同步 · "+android.text.format.DateFormat.format("HH:mm",now());
-        }catch(Exception e){return "已保存在手机 · 电脑暂未连通";}
+        }catch(SSLException e){return "电脑证书验证失败 · 请核对系统时间和配对文件";}
+        catch(java.net.SocketTimeoutException e){return "连接超时 · 请确认同一 Wi-Fi 允许设备互访";}
+        catch(java.net.NoRouteToHostException e){return "无法访问电脑地址 · 请检查局域网连接";}
+        catch(java.net.ConnectException e){return "连接失败 · 请检查电脑同步服务和 Wi-Fi";}
+        catch(JSONException e){return "同步数据格式异常 · 请检查两端版本";}
+        catch(Exception e){return "已保存在手机 · 同步异常 "+e.getClass().getSimpleName();}
         finally{if(h!=null)h.disconnect();}
     }
 }
