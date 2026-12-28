@@ -151,7 +151,7 @@ unsafe fn play(path: &str) -> Result<()> {
         let (mut vs, mut ps, mut buf) = (None, None, None);
         dev.CreateVertexShader(&compile(c"vs", c"vs_5_0")?, None, Some(&mut vs))?;
         dev.CreatePixelShader(&compile(c"ps", c"ps_5_0")?, None, Some(&mut ps))?;
-        dev.CreateBuffer(&D3D11_BUFFER_DESC { ByteWidth: 16, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() }, None, Some(&mut buf))?;
+        dev.CreateBuffer(&D3D11_BUFFER_DESC { ByteWidth: 32, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() }, None, Some(&mut buf))?;
         ctx.VSSetShader(vs.as_ref(), None);
         ctx.PSSetShader(ps.as_ref(), None);
         ctx.PSSetShaderResources(0, Some(&[srv]));
@@ -160,6 +160,7 @@ unsafe fn play(path: &str) -> Result<()> {
         ctx.RSSetViewports(Some(&[D3D11_VIEWPORT { Width: width as f32, Height: height as f32, MaxDepth: 1., ..Default::default() }]));
         ctx.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         let mut time = 0f32;
+        let mut hair = Hair::default();
         let mut check = Instant::now();
         let mut power = SYSTEM_POWER_STATUS::default();
         let mut first = true;
@@ -195,7 +196,8 @@ unsafe fn play(path: &str) -> Result<()> {
                 thread::sleep(Duration::from_millis(180));
                 continue;
             }
-            let data = [time, width as f32, height as f32, 0.];
+            let [a, b, c, d] = hair.bend;
+            let data = [time, width as f32, height as f32, 0., a, b, c, d];
             ctx.UpdateSubresource(buf.as_ref().unwrap(), 0, None, data.as_ptr().cast(), 0, 0);
             ctx.OMSetRenderTargets(Some(std::slice::from_ref(&target)), None);
             ctx.Draw(3, 0);
@@ -206,8 +208,38 @@ unsafe fn play(path: &str) -> Result<()> {
             }
             let interval = Duration::from_micros(if power.ACLineStatus == 1 { 33333 } else { 66667 });
             thread::sleep(interval.saturating_sub(now.elapsed()));
-            time += now.elapsed().as_secs_f32().min(0.1);
+            let dt = now.elapsed().as_secs_f32().min(0.1);
+            hair.advance(time, dt);
+            time += dt;
         }
         Ok(())
+    }
+}
+
+// Two damped stages per lock. The tip follows the bend with its own
+// momentum. Substeps keep the response consistent at 15 and 30 fps.
+#[derive(Default)]
+struct Hair {
+    bend: [f32; 4],
+    velocity: [f32; 4],
+}
+
+impl Hair {
+    fn advance(&mut self, time: f32, dt: f32) {
+        let steps = (dt * 120.0).ceil().max(1.0) as usize;
+        let h = dt / steps as f32;
+        for step in 0..steps {
+            let t = time + h * step as f32;
+            let wind = 0.60 * (1.8*t + 0.45*(0.71*t).sin()).sin()
+                + 0.27 * (3.35*t).sin() + 0.13 * (5.24*t).sin();
+            let [left, _, right, _] = self.bend;
+            let targets = [wind, left, 0.91*wind + 0.09*(4.2*t).sin(), right];
+            for (i, frequency) in [10.0, 5.6, 12.0, 6.8].into_iter().enumerate() {
+                let spring = frequency * frequency * (targets[i] - self.bend[i]);
+                let drag = frequency * (if i % 2 == 0 { 1.45 } else { 0.94 });
+                self.velocity[i] += h * (spring - drag * self.velocity[i]);
+                self.bend[i] += h * self.velocity[i];
+            }
+        }
     }
 }

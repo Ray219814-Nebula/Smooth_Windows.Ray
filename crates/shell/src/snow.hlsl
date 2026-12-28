@@ -1,6 +1,6 @@
 Texture2D photo : register(t0);
 SamplerState linearClamp : register(s0);
-cbuffer Frame : register(b0) { float t; float2 viewport; float pad; }
+cbuffer Frame : register(b0) { float t; float2 viewport; float pad; float4 bend; }
 
 float4 vs(uint id : SV_VertexID) : SV_Position {
     return float4(id == 2 ? 3 : -1, id == 1 ? 3 : -1, 0, 1);
@@ -58,7 +58,7 @@ float hairAlpha(float2 p, float3 rgb) {
         return max(gold, rim*max(aboveCoat,outsideCoat))*smoothstep(.04,.12,rgb.r);
     }
     float lock = smoothstep(-.045,-.005,warm)*smoothstep(.055,.13,rgb.r);
-    return lock*(1-smoothstep(308,315,p.y));
+    return lock*(1-smoothstep(316,320,p.y));
 }
 
 // Only composite moving hair over the stationary photograph. Extend nearby
@@ -81,34 +81,26 @@ float4 ps(float4 position:SV_Position):SV_Target {
     float2 p=(position.xy-.5*viewport)/max(viewport.x/1280,viewport.y/720)+float2(640,360);
     float3 col=sampleAt(p);
 
-    if(p.x<515 && p.x>236 && p.y<320) {
+    if(p.x<515 && p.x>236 && p.y<335) {
         float2 q=p;
-        // Keep the scarf and collar fixed along the two hair silhouettes.
-        float a=mask(p,float2(450,213),float2(67,69))*smoothstep(145,239,p.y);
-        float b=mask(p,float2(316,277),float2(75,62))*smoothstep(210,300,p.y);
-        a*=smoothstep(404,431,p.x)*(1-smoothstep(219,241,p.y));
-        // Anchor the inner curl where it overlaps the snow-covered lapel.
-        a*=smoothstep(0,16,p.x-430-.87*(p.y-195));
-        float edgeX=clamp(316+1.35*(p.y-252),271,345);
-        b*=(1-smoothstep(edgeX,edgeX+12,p.x))*smoothstep(267,303,p.x);
-        b*=(1-smoothstep(302,314,p.y))*smoothstep(258,288,p.y);
-        float c=mask(p,float2(379,26),float2(76,52))*smoothstep(306,400,p.x);
-        c*=smoothstep(347,389,p.x);
-        // The fine outer curls lag the main lock and settle a little later.
-        // Reuse the existing silhouette weights so the roots stay anchored.
-        if (a+b>0) {
-            float rightTip=smoothstep(448,477,p.x)*smoothstep(168,196,p.y);
-            float leftTip=smoothstep(270,302,p.y);
-            float flyaway=smoothstep(325,349,p.x)*(1-smoothstep(283,296,p.y));
-            float rightTime=t-.004*p.y-.105*rightTip;
-            float leftTime=t-.005*p.y+.7-.085*leftTip+.09*flyaway;
-            float2 right=float2(-6*gust(rightTime),2*gust(rightTime-.17));
-            float2 left=float2(-6*gust(leftTime),1.6*gust(leftTime-.19));
-            right+=rightTip*float2(.36,.56)*sin(4.35*rightTime+.8);
-            left+=leftTip*float2(.46,-.19)*sin(4.1*leftTime);
-            left+=flyaway*float2(.12,.69)*sin(4.65*leftTime+.5);
-            q+=a*right+b*left;
-        }
+        // Let the envelope extend past the free ends, including their travel.
+        float left=mask(p,float2(327,292),float2(66,71))
+                   *smoothstep(236,316,p.y)*smoothstep(269,300,p.x);
+        float wisp=smoothstep(331,357,p.x)*(1-smoothstep(286,300,p.y));
+        left*=1-smoothstep(359,374,p.x-1.6*min(0,p.y-280));
+        left*=1-smoothstep(322,334,p.y);
+        float right=mask(p,float2(473,212),float2(51,64))
+                   *smoothstep(155,234,p.y)*smoothstep(428,454,p.x);
+        right*=smoothstep(0,26,p.x-425-.75*(p.y-191));
+        right*=1-smoothstep(239,253,p.y);
+        float c=mask(p,float2(379,26),float2(76,52))*smoothstep(347,389,p.x);
+        float l=lerp(bend.x,bend.y,smoothstep(263,314,p.y));
+        float r=lerp(bend.z,bend.w,smoothstep(178,230,p.y));
+        // Curved ends swing across the lock, lifting slightly at full deflection.
+        q+=left*float2(-10*l,2.6*l+1.1*l*l);
+        q+=wisp*left*float2(-1.7*bend.y,5.4*bend.y);
+        q+=right*float2(-7.2*r,2.7*r+1.1*r*r);
+
         q.x-=c*5*gust(t-.004*p.x);
         q.y+=c*4*sin(2.4*t)*smoothstep(0,23,p.y);
         float travel=length(q-p);
