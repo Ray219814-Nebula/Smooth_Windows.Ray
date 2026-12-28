@@ -9,26 +9,23 @@ pub fn draw(ui: &mut Ui) {
     let day = st.today();
 
     // The head is also the handle for moving the board.
-    let head = a.cut_top(46.0);
-    let grip = rect(head.x, head.cy() - 6.0, 10.0, 12.0);
-    for i in 0..6 {
-        ui.p.circle(grip.x + 2.0 + (i % 2) as f32 * 5.0, grip.y + 1.0 + (i / 2) as f32 * 4.5, 1.1, c.faint);
-    }
+    let head = a.cut_top(42.0);
     let minutes = smooth_core::date::minutes(st.now);
     let clock = format!("{:02}:{:02}", minutes / 60, minutes % 60);
-    let mut header = rect(head.x + 16.0, head.y, head.w - 16.0, head.h);
-    ui.text(&clock, header.cut_left(124.0), 38.0, 600, c.text);
-    let mut details = header.inset(0.0, 2.0);
-    ui.right(&greeting(st), details.cut_top(21.0), 13.0, 500, c.dim);
-    ui.right(&long_date(day), details, 12.0, 400, c.faint);
-    ui.spot(header, tr("Add to today"), 10.0, Act::AgendaAdd);
-    let spot = ui.spot(rect(head.x, head.y, head.w - header.w, head.h), tr("Move"), 10.0, Act::None);
-    spot.drag = Some(crate::desktop::DRAG.into());
-
+    let mut details = head;
+    let time_area = details.cut_right(100.0);
+    ui.right(&clock, time_area, 30.0, 500, c.text);
+    let welcome = details.cut_top(23.0);
+    ui.text(&greeting(st), welcome, 15.0, 600, c.text);
+    ui.text(&long_date(day), details, 12.0, 400, c.dim);
+    ui.spot(details, tr("Add to today"), 10.0, Act::AgendaAdd);
+    for region in [welcome, time_area] {
+        ui.spot(region, tr("Move"), 10.0, Act::None).drag = Some(crate::desktop::DRAG.into());
+    }
     use crate::life::{snapshot, time};
     let v = snapshot();
     let now = smooth_platform::util::now() * 1000;
-    a.cut_top(10.0);
+    a.cut_top(16.0);
     let mut tabs = a.cut_top(36.0);
     for (label, focus) in [("专注", true), ("琐事", false)] {
         ui.button(tabs.cut_left(139.0), None, label, if focus == v.mode { Kind::Primary } else { Kind::Normal }, Act::Life("mode", String::new(), focus as i64));
