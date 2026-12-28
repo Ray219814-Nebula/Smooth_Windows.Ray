@@ -44,11 +44,15 @@ float3 eyelid(float3 col,float2 q,float2 axis,float2 size,float closed) {
 float4 ps(float4 position:SV_Position):SV_Target {
     float2 p=(position.xy-.5*viewport)/max(viewport.x/1280,viewport.y/720)+float2(640,360);
     float2 q=p;
-    float breath=sin(t*1.62);
+
     if(p.x<600) {
-        q.y+=1.55*breath*mask(p,float2(340,343),float2(215,107));
+        // Keep the scarf and collar fixed along the two hair silhouettes.
         float a=mask(p,float2(450,213),float2(67,69))*smoothstep(145,239,p.y);
         float b=mask(p,float2(316,277),float2(75,62))*smoothstep(210,300,p.y);
+        a*=smoothstep(391,416,p.x)*(1-smoothstep(234,254,p.y));
+        float edgeX=clamp(316+1.35*(p.y-252),271,345);
+        b*=(1-smoothstep(edgeX,edgeX+12,p.x))*smoothstep(267,303,p.x);
+        b*=1-smoothstep(302,318,p.y);
         float c=mask(p,float2(379,26),float2(76,52))*smoothstep(306,400,p.x);
         float fringe=mask(p,float2(308,144),float2(76,37));
         float sway=gust(t-.004*p.y);
