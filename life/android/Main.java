@@ -11,6 +11,9 @@ import android.view.*;
 import android.provider.Settings;
 import org.json.*;
 import java.util.*;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class Main extends Activity {
@@ -196,6 +199,148 @@ public class Main extends Activity {
         size.setMargins(px(2),0,px(2),0);v.setLayoutParams(size);
         v.setBackground(glass(24,0x15ffffff,0x09ffffff));v.setTextSize(14);click(v,action);return v;
     }
+    // Shared bottom sheet for time, date and destructive confirmations.
+    final class Sheet {
+        final Dialog dialog=new Dialog(Main.this,android.R.style.Theme_Material_Dialog_NoActionBar);
+        final LinearLayout box=new LinearLayout(Main.this);
+        Sheet(String title){
+            Window w=dialog.getWindow();
+            w.setGravity(Gravity.BOTTOM);
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            w.setDimAmount(.42f);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+            box.setOrientation(1);
+            box.setPadding(px(22),px(14),px(22),px(22));
+            box.setBackground(glass(30,0xff292a3a,0xff12141d));
+            LinearLayout top=line(box);
+            TextView h=text(top,title,19,INK,9);flex(h);h.setTypeface(Typeface.DEFAULT_BOLD);
+            action(top,"×","取消",dialog::dismiss).setTextSize(24);
+            gap(box,6);
+        }
+        void buttons(String left,Runnable alt,String right,boolean danger,Runnable commit){
+            gap(box,16);
+            LinearLayout row=line(box);
+            TextView l=link(row,left,alt),r=link(row,right,commit);
+            l.setTextColor(Color.parseColor(INK));
+            r.setTextColor(danger?0xffffb5ba:0xff181426);
+            r.setTypeface(Typeface.DEFAULT_BOLD);
+            r.setBackground(danger?glass(25,0x42fa6175,0x2aff5767):glass(25,0xffded7ff,0xffb6abfa));
+            for(TextView v:new TextView[]{l,r}){
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,px(49),1);
+                if(v==l)lp.rightMargin=px(10);
+                v.setLayoutParams(lp);
+            }
+        }
+        void show(){
+            ScrollView scroll=new ScrollView(Main.this);scroll.setVerticalScrollBarEnabled(false);
+            scroll.addView(box);dialog.setContentView(scroll);dialog.show();
+            Window w=dialog.getWindow();WindowManager.LayoutParams p=w.getAttributes();
+            p.width=Math.min(px(490),getResources().getDisplayMetrics().widthPixels-px(20));
+            p.height=-2;p.y=px(10);w.setAttributes(p);
+            box.setTranslationY(px(14));box.animate().translationY(0).setDuration(180).start();
+        }
+    }
+    String dateName(LocalDate d){
+        LocalDate today=LocalDate.now();
+        String prefix=d.equals(today)?"今天  ":d.equals(today.plusDays(1))?"明天  ":"";
+        return prefix+d.format(java.time.format.DateTimeFormatter.ofPattern(
+            d.getYear()==today.getYear()?"M月d日":"yyyy年M月d日",Locale.CHINA));
+    }
+    String alarmLabel(long ms){
+        if(ms==0)return "不提醒";
+        LocalDateTime dt=Plan.local(ms);
+        return dateName(dt.toLocalDate())+"  "+dt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+    }
+    void calendar(LocalDate selected,boolean future,java.util.function.Consumer<LocalDate> accept){
+        Sheet sheet=new Sheet("选择日期");
+        LinearLayout root=sheet.box;
+        LocalDate[] month={selected.withDayOfMonth(1)};
+        LinearLayout nav=line(root);
+        Runnable[] render=new Runnable[1];
+        action(nav,"‹","上个月",()->{month[0]=month[0].minusMonths(1);render[0].run();});
+        TextView caption=text(nav,"",17,INK,6);flex(caption);caption.setGravity(Gravity.CENTER);
+        action(nav,"›","下个月",()->{month[0]=month[0].plusMonths(1);render[0].run();});
+        LinearLayout week=line(root);
+        for(String day:new String[]{"一","二","三","四","五","六","日"}){
+            TextView v=text(week,day,13,DIM,10);flex(v);v.setGravity(Gravity.CENTER);
+        }
+        LinearLayout days=group(root,true);
+        render[0]=()->{
+            days.removeAllViews();
+            LocalDate m=month[0];
+            caption.setText(m.getYear()+" 年 "+m.getMonthValue()+" 月");
+            int offset=m.getDayOfWeek().getValue()-1;
+            for(int i=0;i<m.lengthOfMonth()+offset;i+=7){
+                LinearLayout row=line(days);
+                for(int k=0;k<7;k++){
+                    int n=i+k-offset+1;
+                    TextView cell=text(row,"",15,INK,0);
+                    cell.setLayoutParams(new LinearLayout.LayoutParams(0,px(43),1));cell.setGravity(Gravity.CENTER);
+                    if(n<1||n>m.lengthOfMonth())continue;
+                    LocalDate d=m.withDayOfMonth(n);
+                    cell.setText(Integer.toString(n));
+                    if(future&&d.isBefore(LocalDate.now())){cell.setAlpha(.28f);continue;}
+                    if(d.equals(LocalDate.now()))cell.setTextColor(Color.parseColor(ACC));
+                    if(d.equals(selected)){cell.setBackground(glass(24,0xffded7ff,0xffb6abfa));cell.setTextColor(0xff181426);}
+                    click(cell,()->{accept.accept(d);sheet.dialog.dismiss();});
+                }
+            }
+        };
+        render[0].run();
+        sheet.buttons("今天",()->{accept.accept(LocalDate.now());sheet.dialog.dismiss();},
+            "明天",false,()->{accept.accept(LocalDate.now().plusDays(1));sheet.dialog.dismiss();});
+        sheet.show();
+    }
+    NumberPicker wheel(LinearLayout row,int value,int max,String unit){
+        NumberPicker p=new NumberPicker(this);
+        p.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        p.setMinValue(0);p.setMaxValue(max);p.setWrapSelectorWheel(true);
+        String[] values=new String[max+1];
+        for(int i=0;i<=max;i++)values[i]=String.format(Locale.ROOT,"%02d",i);
+        p.setDisplayedValues(values);p.setValue(value);
+        p.setSelectionDividerHeight(0);p.setTextSize(px(30));p.setTextColor(Color.WHITE);
+        p.setContentDescription(unit);
+        row.addView(p,new LinearLayout.LayoutParams(0,px(168),1));
+        return p;
+    }
+    void pickTime(String title,LocalDateTime initial,boolean alarm,java.util.function.Consumer<LocalDateTime> accept){
+        Sheet sheet=new Sheet(title);
+        LocalDate[] day={initial.toLocalDate()};
+        if(alarm){
+            TextView date=option(sheet.box,"日期");
+            date.setTextColor(Color.parseColor(ACC));
+            date.setText(dateName(day[0])+"  ›");
+            click((View)date.getParent(),()->calendar(day[0],true,d->{day[0]=d;date.setText(dateName(d)+"  ›");}));
+        }
+        FrameLayout frame=new FrameLayout(this);
+        sheet.box.addView(frame,new LinearLayout.LayoutParams(-1,px(168)));
+        View stripe=new View(this);stripe.setBackground(glass(18,0x24c3b7ff,0x14c3b7ff));
+        frame.addView(stripe,new FrameLayout.LayoutParams(-1,px(56),Gravity.CENTER));
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER);
+        frame.addView(row,new FrameLayout.LayoutParams(-1,-1));
+        NumberPicker hh=wheel(row,initial.getHour(),23,"小时");
+        TextView colon=text(row,":",26,ACC,0);colon.setGravity(Gravity.CENTER);
+        colon.setLayoutParams(new LinearLayout.LayoutParams(px(24),-2));
+        NumberPicker mm=wheel(row,initial.getMinute(),59,"分钟");
+        sheet.buttons(alarm?"不提醒":"取消",()->{if(alarm)accept.accept(null);sheet.dialog.dismiss();},
+            "确定",false,()->{
+                LocalDateTime chosen=day[0].atTime(hh.getValue(),mm.getValue());
+                if(alarm&&chosen.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()<=Store.now()){
+                    toast("这个时间已经过去，请换一个时间或选择明天");return;
+                }
+                accept.accept(chosen);sheet.dialog.dismiss();
+            });
+        sheet.show();
+    }
+    void confirmRemoval(JSONObject f){
+        Sheet s=new Sheet("移除专注时段？");
+        text(s.box,f.optString("title"),18,INK,5);
+        text(s.box,Plan.when(f.optLong("start"))+"  —  "+Plan.when(f.optLong("end")),14,ACC,6);
+        int count=f.optJSONArray("items")==null?0:f.optJSONArray("items").length();
+        if(count>0)text(s.box,"这个时段里的 "+count+" 项待办也会一起移除。",14,DIM,7);
+        s.buttons("取消",s.dialog::dismiss,"移除",true,()->{s.dialog.dismiss();update(f.optString("id"),true);});
+        s.show();
+    }
     void edit(boolean initial,JSONObject src){
         boolean fresh=src==null;
         JSONObject old=fresh?new JSONObject():src;
@@ -292,9 +437,7 @@ public class Main extends Activity {
                 date[0].getYear()==today.getYear()?"M月d日":"yyyy年M月d日",Locale.CHINA))+"  ›");
         };
         dateLabel.run();
-        click((View)dateText.getParent(),()->new DatePickerDialog(this,(picker,y,m,d)->{
-            date[0]=java.time.LocalDate.of(y,m+1,d);dateLabel.run();
-        },date[0].getYear(),date[0].getMonthValue()-1,date[0].getDayOfMonth()).show());
+        click((View)dateText.getParent(),()->calendar(date[0],false,d->{date[0]=d;dateLabel.run();}));
         Runnable clockLabel=()->{
             from.setText(times[0].toString());until.setText(times[1].toString());
             long delta=java.time.Duration.between(times[0],times[1]).toMinutes();
@@ -305,12 +448,12 @@ public class Main extends Activity {
         clockLabel.run();
         for(int i=0;i<2;i++){
             final int k=i;
-            click(i==0?from:until,()->new TimePickerDialog(this,(p,h,m)->{
+            click(i==0?from:until,()->pickTime(k==0?"开始时间":"结束时间",date[0].atTime(times[k]),false,picked->{
                 long delta=java.time.Duration.between(times[0],times[1]).toMinutes();
-                times[k]=java.time.LocalTime.of(h,m);
+                times[k]=picked.toLocalTime();
                 if(k==0&&delta>0&&times[0].plusMinutes(delta).isAfter(times[0]))times[1]=times[0].plusMinutes(delta);
                 clockLabel.run();
-            },times[k].getHour(),times[k].getMinute(),true).show());
+            }));
         }
         gap(block,4);rule(block);gap(block,6);
         JSONArray older=old.optJSONArray("items");StringBuilder lines=new StringBuilder();
@@ -332,21 +475,13 @@ public class Main extends Activity {
         place.setText(old.optString("place","室内"));
         click((View)place.getParent(),()->place.setText("室内".contentEquals(place.getText())?"外出":"室内"));
         TextView reminder=option(chore,"提醒");
-        int[] delay={-1};
-        reminder.setText(old.optLong("due")>0?Plan.when(old.optLong("due")):"不提醒");
+        long[] alarmAt={old.optLong("due")};
+        reminder.setText(alarmLabel(alarmAt[0]));
         click((View)reminder.getParent(),()->{
-            LinearLayout options=new LinearLayout(this);options.setOrientation(1);options.setPadding(px(24),0,px(24),0);
-            EditText mins=bare(options,"几分钟后提醒",delay[0]>0?String.valueOf(delay[0]):"",17);
-            mins.setInputType(2);
-            AlertDialog prompt=new AlertDialog.Builder(this).setTitle("提醒时间").setView(options)
-                .setNeutralButton("不提醒",(d,i)->{delay[0]=0;reminder.setText("不提醒");})
-                .setNegativeButton("取消",null).setPositiveButton("确定",null).create();
-            prompt.getWindow().setBackgroundDrawable(glass(24,0xff282833,0xff171722));prompt.show();
-            prompt.getButton(-1).setOnClickListener(v->{
-                try{
-                    int m=Integer.parseInt(mins.getText().toString());if(m<1||m>525600)throw new NumberFormatException();
-                    delay[0]=m;reminder.setText(m+" 分钟后");prompt.dismiss();
-                }catch(NumberFormatException e){toast("请输入 1 至 525600 分钟");}
+            LocalDateTime seed=alarmAt[0]>Store.now()?Plan.local(alarmAt[0]):LocalDateTime.now().plusMinutes(10);
+            pickTime("提醒时间",seed,true,chosen->{
+                alarmAt[0]=chosen==null?0:chosen.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+                reminder.setText(alarmLabel(alarmAt[0]));
             });
         });
         TextView deadline=option(chore,"完成期限");
@@ -361,9 +496,9 @@ public class Main extends Activity {
         });
         if(fresh){
 
-            link(quick,"洗衣服",()->{name.setText("晾衣服");len.setText("10");place.setText("室内");delay[0]=50;reminder.setText("50 分钟后");});
-            link(quick,"取快递",()->{name.setText("取快递");len.setText("15");place.setText("外出");delay[0]=0;reminder.setText("不提醒");});
-            link(quick,"理发",()->{name.setText("理发");len.setText("60");place.setText("外出");delay[0]=0;reminder.setText("不提醒");});
+            link(quick,"洗衣服",()->{name.setText("晾衣服");len.setText("10");place.setText("室内");alarmAt[0]=((Store.now()+59999)/60000+50)*60000L;reminder.setText(alarmLabel(alarmAt[0]));});
+            link(quick,"取快递",()->{name.setText("取快递");len.setText("15");place.setText("外出");alarmAt[0]=0;reminder.setText("不提醒");});
+            link(quick,"理发",()->{name.setText("理发");len.setText("60");place.setText("外出");alarmAt[0]=0;reminder.setText("不提醒");});
         }
         dialog.setContentView(page);dialog.show();
         WindowManager.LayoutParams attrs=window.getAttributes();
@@ -399,7 +534,8 @@ public class Main extends Activity {
                 }else{
                     int size=Integer.parseInt(len.getText().toString());
                     if(size<1||size>1440)throw new Exception();
-                    if(delay[0]>=0)t.put("due",delay[0]==0?0:Store.now()+delay[0]*60000L);
+                    if(alarmAt[0]!=old.optLong("due") && alarmAt[0]>0 && alarmAt[0]<=Store.now()){toast("提醒时间已过，请重新选择");return;}
+                    t.put("due",alarmAt[0]);
                     int choice=choiceIndex[0];
                     t.put("minutes",size).put("place",place.getText().toString())
                         .put("before",choice==0?"":choice==3?old.optString("before"):java.time.LocalDate.now().plusDays(choice-1).toString());
@@ -457,8 +593,7 @@ public class Main extends Activity {
     }
     void focusMenu(JSONObject f){
         menu(f.optString("title"),new String[]{"编辑时段和待办","移除时段"},()->edit(true,f),
-            ()->new AlertDialog.Builder(this).setMessage("移除时段及其中的待办？").setNegativeButton("取消",null)
-            .setPositiveButton("移除",(d,w)->update(f.optString("id"),true)).show());
+            ()->confirmRemoval(f));
     }
     void focusCard(JSONObject f,boolean lead){
         String id=f.optString("id");
@@ -498,6 +633,7 @@ public class Main extends Activity {
         text(middle,t.optString("title"),17,INK,3);
         String sub=j.limit==0?"尚未标注当天专注":j.at==0?"时间不足":j.at<=now?"现在可做":"建议 "+Plan.when(j.at);
         if(j.limit>0&&j.limit<Long.MAX_VALUE)sub+="  ·  "+Plan.when(j.limit)+" 前";
+        if(t.optLong("due")>0)text(middle,"提醒  "+alarmLabel(t.optLong("due")),13,ACC,2);
         text(middle,sub,13,j.at==0?"#F3BC9A":DIM,3);
         click(middle,()->edit(false,t));
         TextView minutes=text(r,Plan.length(t)+" 分",13,ACC,12);

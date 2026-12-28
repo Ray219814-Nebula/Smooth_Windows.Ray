@@ -66,11 +66,12 @@ final class Store {
         PendingIntent p=action(c,id,"ring");
         a.cancel(p);
         long due=t.optLong("due");
-        if(!t.optString("before").isEmpty()){
+        // Only derive a deadline reminder when no explicit time was selected.
+        if(due==0 && !t.optString("before").isEmpty()){
             long limit=Plan.limit(t,rows(c));
             if(limit>0 && limit<Long.MAX_VALUE){
                 long last=limit-Plan.length(t)*Plan.M;
-                if(due==0||last<due)due=last;
+                due=last;
             }
         }
         if(t.optBoolean("done")||due==0||due>now())c.getSystemService(NotificationManager.class).cancel(id,1);
