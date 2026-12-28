@@ -24,17 +24,9 @@ public class Main extends Activity {
     GradientDrawable bg(String color){
         GradientDrawable d=new GradientDrawable();d.setColor(Color.parseColor(color));d.setCornerRadius(px(17));return d;
     }
-    TextView label(LinearLayout root,String value,int size,String color){
-        TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(Color.parseColor(color));
-        t.setPadding(px(6),px(7),px(6),px(7));root.addView(t);return t;
-    }
     LinearLayout group(LinearLayout root,boolean vertical){
         LinearLayout r=new LinearLayout(this);r.setOrientation(vertical?1:0);
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,px(6),0,px(6));root.addView(r,p);return r;
-    }
-    EditText input(LinearLayout row,String hint,float weight){
-        EditText t=new EditText(this);t.setHint(hint);t.setTextSize(16);t.setSingleLine(true);
-        row.addView(t,new LinearLayout.LayoutParams(0,px(56),weight));return t;
     }
     static final String INK="#F6F6FA", DIM="#B1B2C0", ACC="#C6BEFF";
     ScrollView scroll;
@@ -79,10 +71,7 @@ public class Main extends Activity {
         w.setGravity(Gravity.BOTTOM);w.setDimAmount(.48f);d.show();
         w.setLayout(Math.min(px(510),getResources().getDisplayMetrics().widthPixels-px(22)),-2);
     }
-    void addMenu(){
-        menu("随手记",new String[]{"专注时段","生活琐事","洗衣服  ·  50 分钟后提醒","取快递  ·  15 分钟","理发  ·  60 分钟"},
-            ()->edit(true,null),()->edit(false,null),()->add("晾衣服",50),()->add("取快递",0),()->add("理发",0));
-    }
+    void addMenu(){edit(focusMode,null);}
     void connection(){
         menu(state.getText().toString(),new String[]{"立即同步","导入电脑配对文件","通知与提醒"},
             ()->{toast("正在同步");manualSync=true;sync();},()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),7),
@@ -165,9 +154,6 @@ public class Main extends Activity {
             runOnUiThread(()->{if(!isDestroyed()){state.setText(msg);if(manualSync){toast(msg);manualSync=false;}draw();}});
         });
     }
-    void add(String s,int n){
-        try{Store.add(this,s,n);toast("已记录 · "+s);draw();sync();}catch(Exception e){toast("保存失败");}
-    }
     void update(String id,boolean done){
         try{Store.update(this,id,done);draw();sync();}catch(Exception e){toast("更新失败");}
     }
@@ -189,58 +175,158 @@ public class Main extends Activity {
         Store.prefs(this).edit().putBoolean("focus",focus).apply();
         draw();
     }
-    EditText field(LinearLayout root,String label,String val){
-        label(root,label,13,"#C6C1DE");
-        EditText t=input(group(root,false),label,1);
-        t.setText(val);return t;
+    EditText bare(LinearLayout parent,String hint,String value,int size){
+        EditText field=new EditText(this);
+        field.setBackground(null);field.setSingleLine(true);field.setHint(hint);field.setText(value);
+        field.setTextSize(size);field.setTextColor(Color.WHITE);field.setHintTextColor(0xff90909f);
+        field.setPadding(0,px(9),0,px(9));field.setMinHeight(px(50));
+        field.setContentDescription(hint);parent.addView(field,new LinearLayout.LayoutParams(-1,-2));return field;
     }
-    void edit(boolean focus,JSONObject src){
+    TextView option(LinearLayout parent,String caption){
+        LinearLayout row=line(parent);
+        flex(text(row,caption,15,DIM,12));
+        TextView value=text(row,"",16,INK,13);
+        value.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        value.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);value.setMinHeight(px(50));
+        return value;
+    }
+    TextView link(LinearLayout row,String title,Runnable action){
+        TextView v=text(row,title,15,ACC,12);v.setMinHeight(px(48));v.setGravity(Gravity.CENTER);
+        flex(v);click(v,action);return v;
+    }
+    void edit(boolean initial,JSONObject src){
         boolean fresh=src==null;
         JSONObject old=fresh?new JSONObject():src;
-        ScrollView scroll=new ScrollView(this);
-        LinearLayout root=new LinearLayout(this);
-        root.setOrientation(1);root.setPadding(px(18),0,px(18),0);scroll.addView(root);
-        EditText name=field(root,"名称",old.optString("title",""));
-        long a=old.optLong("start",Store.now()+900000);
-        EditText date=null,start=null,end=null,notes=null,duration=null,delay=null;
-        android.widget.Spinner before=new android.widget.Spinner(this);
-        CheckBox outside=new CheckBox(this);
-        if(focus){
-            date=field(root,"日期",Plan.local(a).toLocalDate().toString());
-            start=field(root,"开始 HH:mm",Plan.local(a).toLocalTime().toString().substring(0,5));
-            end=field(root,"结束 HH:mm",Plan.local(old.optLong("end",a+3600000)).toLocalTime().toString().substring(0,5));
-            JSONArray prev=old.optJSONArray("items");StringBuilder lines=new StringBuilder();
-            if(prev!=null)for(int i=0;i<prev.length();i++)lines.append(prev.optJSONObject(i).optString("text")).append("\n");
-            label(root,"时段待办 · 每行一项",13,"#C6C1DE");
-            notes=new EditText(this);notes.setSingleLine(false);notes.setMinLines(3);notes.setText(lines.toString().trim());root.addView(notes);
-        }else{
-            duration=field(root,"预计分钟（含往返）",String.valueOf(Plan.length(old)));
-            duration.setInputType(2);
-            outside.setText("外出");outside.setChecked(old.optString("place").equals("外出"));root.addView(outside);
-            delay=field(root,old.optLong("due")>0?"提醒 "+Plan.when(old.optLong("due"))+" · 空白保留，0 取消":"几分钟后提醒 · 可留空","");
-            delay.setInputType(2);
-            label(root,"完成期限",13,"#C6C1DE");
-            List<String> choices=new ArrayList<>(Arrays.asList("不限","今天第一次专注前","明天第一次专注前"));
-            if(!old.optString("before").isEmpty())choices.add(old.optString("before")+" 首段专注前");
-            before.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,choices));
-            root.addView(before);if(choices.size()>3)before.setSelection(3);
+        Dialog dialog=new Dialog(this,android.R.style.Theme_Material_NoActionBar);
+        Window window=dialog.getWindow();
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        window.setBackgroundDrawable(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{0xff222334,0xff11131e,0xff090a10}));
+        LinearLayout page=new LinearLayout(this);page.setOrientation(1);
+        page.setPadding(px(22),px(14),px(22),px(12));
+        if(Build.VERSION.SDK_INT>=35)page.setOnApplyWindowInsetsListener((v,i)->{
+            android.graphics.Insets inset=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+            v.setPadding(px(22)+inset.left,px(8)+inset.top,px(22)+inset.right,inset.bottom);return i;
+        });
+        LinearLayout top=line(page);
+        TextView cancel=text(top,"取消",16,DIM,12);cancel.setLayoutParams(new LinearLayout.LayoutParams(px(58),-2));
+        cancel.setMinHeight(px(48));click(cancel,dialog::dismiss);
+        TextView type=text(top,"",16,INK,8);flex(type);type.setGravity(Gravity.CENTER);type.setMinHeight(px(48));
+        TextView save=text(top,"保存",16,ACC,12);save.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        save.setLayoutParams(new LinearLayout.LayoutParams(px(58),-2));save.setMinHeight(px(48));
+        ScrollView form=new ScrollView(this);form.setVerticalScrollBarEnabled(false);
+        page.addView(form,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout root=new LinearLayout(this);root.setOrientation(1);form.addView(root);
+        gap(root,20);
+        EditText name=bare(root,"名称",old.optString("title"),26);
+        name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        gap(root,16);
+        LinearLayout block=group(root,true),chore=group(root,true);
+        final boolean[] selected={initial};
+        Runnable show=()->{
+            block.setVisibility(selected[0]?View.VISIBLE:View.GONE);
+            chore.setVisibility(selected[0]?View.GONE:View.VISIBLE);
+            type.setText((selected[0]?"专注时段":"生活琐事")+(fresh?"  ⌄":""));
+            name.setHint(selected[0]?"想专注做什么？":"要记住什么？");
+        };
+        if(fresh){
+            type.setContentDescription("切换专注时段或生活琐事");
+            click(type,()->{selected[0]=!selected[0];show.run();});
         }
-        final EditText d=date,s=start,e=end,n=notes,len=duration,wait=delay;
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(focus?"专注时段":"生活琐事").setView(scroll)
-            .setNegativeButton("取消",null).setPositiveButton("保存",null).create();
-        dialog.getWindow().setBackgroundDrawable(glass(26,0xff282833,0xff14141D));
-        dialog.show();
-        dialog.getButton(-1).setTextColor(Color.parseColor(ACC));
-        dialog.getButton(-2).setTextColor(Color.parseColor(DIM));
-        dialog.getButton(-1).setOnClickListener(v->{
+        show.run();
+        java.time.LocalDateTime init=Plan.local(old.optLong("start",Store.now()+900000));
+        if(fresh&&init.getHour()==23)init=init.toLocalDate().plusDays(1).atTime(0,0);
+        java.time.LocalDate[] date={init.toLocalDate()};
+        java.time.LocalTime[] times={init.toLocalTime().withSecond(0).withNano(0),
+            fresh?init.plusHours(1).toLocalTime().withSecond(0).withNano(0):Plan.local(old.optLong("end")).toLocalTime().withSecond(0).withNano(0)};
+        TextView dateText=option(block,"日期");
+        Runnable dateLabel=()->dateText.setText(date[0].format(java.time.format.DateTimeFormatter.ofPattern("M月d日  EEEE",Locale.CHINA)));
+        dateLabel.run();
+        click((View)dateText.getParent(),()->new DatePickerDialog(this,(picker,y,m,d)->{
+            date[0]=java.time.LocalDate.of(y,m+1,d);dateLabel.run();
+        },date[0].getYear(),date[0].getMonthValue()-1,date[0].getDayOfMonth()).show());
+        gap(block,12);
+        LinearLayout timeRow=line(block);
+        TextView from=text(timeRow,"",30,INK,10);flex(from);from.setContentDescription("设置开始时间");
+        TextView arrow=text(timeRow,"→",20,DIM,6);arrow.setGravity(Gravity.CENTER);
+        arrow.setLayoutParams(new LinearLayout.LayoutParams(px(36),-2));
+        TextView until=text(timeRow,"",30,INK,10);flex(until);until.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);until.setContentDescription("设置结束时间");
+        TextView span=text(block,"",13,ACC,5);
+        Runnable clockLabel=()->{
+            from.setText(times[0].toString());until.setText(times[1].toString());
+            long delta=java.time.Duration.between(times[0],times[1]).toMinutes();
+            span.setText(delta>0?"共 "+delta+" 分钟":"请选择晚于开始的结束时间");
+        };
+        clockLabel.run();
+        for(int i=0;i<2;i++){
+            final int k=i;
+            click(i==0?from:until,()->new TimePickerDialog(this,(p,h,m)->{
+                long delta=java.time.Duration.between(times[0],times[1]).toMinutes();
+                times[k]=java.time.LocalTime.of(h,m);
+                if(k==0&&delta>0&&times[0].plusMinutes(delta).isAfter(times[0]))times[1]=times[0].plusMinutes(delta);
+                clockLabel.run();
+            },times[k].getHour(),times[k].getMinute(),true).show());
+        }
+        gap(block,28);rule(block);gap(block,15);
+        JSONArray older=old.optJSONArray("items");StringBuilder lines=new StringBuilder();
+        if(older!=null)for(int k=0;k<older.length();k++)lines.append(older.optJSONObject(k).optString("text")).append("\n");
+        EditText n=bare(block,"添加待办，换行继续",lines.toString().trim(),17);
+        n.setSingleLine(false);n.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        n.setGravity(Gravity.TOP);n.setMinLines(2);
+        LinearLayout duration=line(chore);
+        flex(text(duration,"预计用时",15,DIM,10));
+        EditText len=bare(duration,"分钟",String.valueOf(Plan.length(old)),17);
+        len.setInputType(2);len.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        len.setLayoutParams(new LinearLayout.LayoutParams(px(75),-2));
+        TextView unit=text(duration," 分钟",15,DIM,10);unit.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        TextView place=option(chore,"场景");
+        place.setText(old.optString("place","室内"));
+        click((View)place.getParent(),()->place.setText("室内".contentEquals(place.getText())?"外出":"室内"));
+        TextView reminder=option(chore,"提醒");
+        int[] delay={-1};
+        reminder.setText(old.optLong("due")>0?Plan.when(old.optLong("due")):"不提醒");
+        click((View)reminder.getParent(),()->{
+            LinearLayout options=new LinearLayout(this);options.setOrientation(1);options.setPadding(px(24),0,px(24),0);
+            EditText mins=bare(options,"几分钟后提醒",delay[0]>0?String.valueOf(delay[0]):"",17);
+            mins.setInputType(2);
+            AlertDialog prompt=new AlertDialog.Builder(this).setTitle("提醒时间").setView(options)
+                .setNeutralButton("不提醒",(d,i)->{delay[0]=0;reminder.setText("不提醒");})
+                .setNegativeButton("取消",null).setPositiveButton("确定",null).create();
+            prompt.getWindow().setBackgroundDrawable(glass(24,0xff282833,0xff171722));prompt.show();
+            prompt.getButton(-1).setOnClickListener(v->{
+                try{
+                    int m=Integer.parseInt(mins.getText().toString());if(m<1||m>525600)throw new NumberFormatException();
+                    delay[0]=m;reminder.setText(m+" 分钟后");prompt.dismiss();
+                }catch(NumberFormatException e){toast("请输入 1 至 525600 分钟");}
+            });
+        });
+        TextView deadline=option(chore,"完成期限");
+        List<String> choices=new ArrayList<>(Arrays.asList("不限","今天首次专注前","明天首次专注前"));
+        if(!old.optString("before").isEmpty())choices.add(old.optString("before")+" 首次专注前");
+        int[] choiceIndex={choices.size()>3?3:0};deadline.setText(choices.get(choiceIndex[0]));
+        click((View)deadline.getParent(),()->{
+            Runnable[] acts=new Runnable[choices.size()];
+            for(int i=0;i<acts.length;i++){int k=i;acts[i]=()->{choiceIndex[0]=k;deadline.setText(choices.get(k));};}
+            menu("完成期限",choices.toArray(new String[0]),acts);
+        });
+        if(fresh){
+            gap(chore,18);rule(chore);gap(chore,8);
+            LinearLayout quick=line(chore);
+            link(quick,"洗衣服",()->{name.setText("晾衣服");len.setText("10");place.setText("室内");delay[0]=50;reminder.setText("50 分钟后");});
+            link(quick,"取快递",()->{name.setText("取快递");len.setText("15");place.setText("外出");delay[0]=0;reminder.setText("不提醒");});
+            link(quick,"理发",()->{name.setText("理发");len.setText("60");place.setText("外出");delay[0]=0;reminder.setText("不提醒");});
+        }
+        dialog.setContentView(page);dialog.show();window.setLayout(-1,-1);
+        save.setOnClickListener(v->{
+            boolean focus=selected[0];
             try{
                 String title=name.getText().toString().trim();
                 if(title.isEmpty()||title.length()>100)throw new Exception();
                 JSONObject t=new JSONObject(old.toString()).put("kind",focus?"focus":"chore").put("title",title)
                     .put("id",fresh?UUID.randomUUID().toString():old.optString("id")).put("done",false).put("due",old.optLong("due"));
                 if(focus){
-                    long x=Plan.parse(d.getText().toString(),s.getText().toString());
-                    long y=Plan.parse(d.getText().toString(),e.getText().toString());
+                    long x=Plan.parse(date[0].toString(),times[0].toString());
+                    long y=Plan.parse(date[0].toString(),times[1].toString());
                     if(y<=x){toast("结束时间需晚于开始时间");return;}
                     for(JSONObject f:Store.rows(this))if(Plan.focus(f)&&!f.optBoolean("done")&&!f.optString("id").equals(t.optString("id"))
                         &&x<f.optLong("end")&&f.optLong("start")<y){toast("与已有专注时段重叠");return;}
@@ -257,13 +343,9 @@ public class Main extends Activity {
                 }else{
                     int size=Integer.parseInt(len.getText().toString());
                     if(size<1||size>1440)throw new Exception();
-                    if(wait.length()>0){
-                        int m=Integer.parseInt(wait.getText().toString());
-                        if(m<0||m>525600)throw new Exception();
-                        t.put("due",m==0?0:Store.now()+m*60000L);
-                    }
-                    int choice=before.getSelectedItemPosition();
-                    t.put("minutes",size).put("place",outside.isChecked()?"外出":"室内")
+                    if(delay[0]>=0)t.put("due",delay[0]==0?0:Store.now()+delay[0]*60000L);
+                    int choice=choiceIndex[0];
+                    t.put("minutes",size).put("place",place.getText().toString())
                         .put("before",choice==0?"":choice==3?old.optString("before"):java.time.LocalDate.now().plusDays(choice-1).toString());
                 }
                 if(write(t)){dialog.dismiss();if(fresh && focus!=focusMode)toast(focus?"已加入专注":"已加入琐事");}
@@ -283,34 +365,25 @@ public class Main extends Activity {
         p.setBackground(glass(25,0x19FFFFFF,0x07FFFFFF));p.setPadding(px(17),px(10),px(17),px(10));return p;
     }
     void heading(String s){gap(tasks,14);text(tasks,s,14,DIM,6);}
-    void hero(String over,String big,String sub,float fraction){
-        gap(tasks,22);
-        text(tasks,over,15,ACC,2);
-        TextView h=text(tasks,big,52,INK,7);
-        h.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));h.setLetterSpacing(-.035f);
-        h.setSingleLine(true);h.setAutoSizeTextTypeUniformWithConfiguration(22,54,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        h.setHeight(px(82));
-        text(tasks,sub,15,DIM,3);
-        gap(tasks,22);
-        View track=new View(this){
-            final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-            protected void onDraw(Canvas c){
-                int count=Math.max(15,getWidth()/px(6));
-                p.setStrokeWidth(px(2));p.setStrokeCap(Paint.Cap.ROUND);
-                for(int j=0;j<=count;j++){
-                    float x=px(2)+(getWidth()-px(4))*j/(float)count;
-                    float height=j%5==0?px(8):px(4);
-                    p.setColor(j<=count*fraction?0xffc4baff:0x36ffffff);
-                    c.drawLine(x,px(12)-height,x,px(12)+height,p);
-                }
-            }
-        };
-        tasks.addView(track,new LinearLayout.LayoutParams(-1,px(24)));gap(tasks,15);
+    void hero(String over,String big,String sub,boolean current){
+        gap(tasks,32);
+        if(!current)text(tasks,over,15,ACC,4).setGravity(Gravity.CENTER);
+        TextView h;
+        if(current){
+            TextClock live=new TextClock(this);
+            live.setFormat12Hour("HH:mm");live.setFormat24Hour("HH:mm");
+            tasks.addView(live,new LinearLayout.LayoutParams(-1,-2));h=live;
+        }else h=text(tasks,big,48,INK,0);
+        h.setIncludeFontPadding(false);h.setTextColor(Color.WHITE);
+        h.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        h.setFontFeatureSettings("tnum");h.setGravity(Gravity.CENTER);h.setLetterSpacing(-.018f);
+        h.setSingleLine(true);h.setAutoSizeTextTypeUniformWithConfiguration(22,current?78:52,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        h.setHeight(px(current?108:80));
+        text(tasks,sub,15,DIM,5).setGravity(Gravity.CENTER);
+        gap(tasks,30);
     }
-    void empty(String title,String hint,Runnable f){
-        LinearLayout box=pane();gap(box,12);
-        text(box,title,19,INK,5);text(box,hint,14,DIM,6);
-        gap(box,10);click(box,f);
+    void empty(String title,Runnable f){
+        TextView t=text(tasks,title,15,ACC,16);t.setGravity(Gravity.CENTER);click(t,f);
     }
     void focusMenu(JSONObject f){
         menu(f.optString("title"),new String[]{"编辑时段和待办","移除时段"},()->edit(true,f),
@@ -368,8 +441,6 @@ public class Main extends Activity {
         long now=Store.now();
         java.time.LocalDateTime local=Plan.local(now);
         day.setText(local.format(java.time.format.DateTimeFormatter.ofPattern("M 月 d 日    EEEE",Locale.CHINA)));
-        String clock=local.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
-        float elapsed=(local.getHour()*60+local.getMinute())/1440f;
         all.sort(Comparator.comparingLong(t->t.optLong("start")));
         List<JSONObject> ahead=new ArrayList<>(),past=new ArrayList<>();
         for(JSONObject f:all)if(Plan.focus(f)){
@@ -379,14 +450,14 @@ public class Main extends Activity {
         long start=next==null?0:next.optLong("start"),end=next==null?0:next.optLong("end");
         if(focusMode){
             if(next==null){
-                hero("专注",clock,"接下来，时间由你安排",elapsed);
-                empty("＋  留一段专注时间","选好起止时间，写下这段时间想做的事。",()->edit(true,null));
+                hero("","","接下来，时间由你安排",true);
+                empty("安排一段专注时间",()->edit(true,null));
             }else{
                 boolean active=start<=now;
                 long mins=((active?end:start)-now+59999)/60000;
                 hero(active?"专注中 · 剩余":"下一段专注",active?mins+" 分钟":Plan.when(start),
                     active?Plan.when(start)+"   —   "+Plan.when(end):"至 "+Plan.when(end)+"   ·   共 "+((end-start)/60000)+" 分钟",
-                    active?(now-start)/(float)Math.max(1,end-start):elapsed);
+                    false);
                 focusCard(next,true);
                 if(ahead.size()>1)heading("接下来");
                 for(int i=1;i<ahead.size();i++)focusCard(ahead.get(i),false);
@@ -397,9 +468,9 @@ public class Main extends Activity {
                 if(history)for(int i=past.size()-1;i>=0;i--)focusCard(past.get(i),false);
             }
         }else{
-            if(next==null)hero("琐事",clock,"没有后续专注时段，自由安排",elapsed);
-            else if(start<=now)hero("当前专注至",Plan.when(end),"琐事安排在这段时间之后",(now-start)/(float)Math.max(1,end-start));
-            else hero("可用时间",(start-now)/60000+" 分钟","下一段专注   "+Plan.when(start),elapsed);
+            if(next==null)hero("","","今天的时间，自由安排",true);
+            else if(start<=now)hero("当前专注至",Plan.when(end),"琐事安排在这段时间之后",false);
+            else hero("可用时间",(start-now)/60000+" 分钟","下一段专注   "+Plan.when(start),false);
             List<Plan.Job> jobs=Plan.assign(all,now);
             int previous=-1;LinearLayout box=null;
             for(Plan.Job j:jobs){
@@ -407,7 +478,7 @@ public class Main extends Activity {
                 if(previous!=section){heading(section==0?"需要调整":section==1?"现在适合做":"稍后再做");box=pane();previous=section;}
                 chore(box,j,now);
             }
-            if(jobs.isEmpty())empty("暂时没有琐事","想起什么，点一下就能记下来。",this::addMenu);
+            if(jobs.isEmpty())empty("随手记一件事",this::addMenu);
         }
     }
 }
