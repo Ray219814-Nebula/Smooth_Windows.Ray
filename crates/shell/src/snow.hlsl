@@ -94,9 +94,23 @@ float4 ps(float4 position:SV_Position):SV_Target {
         b*=(1-smoothstep(302,314,p.y))*smoothstep(258,288,p.y);
         float c=mask(p,float2(379,26),float2(76,52))*smoothstep(306,400,p.x);
         c*=smoothstep(347,389,p.x);
-        float sway=gust(t-.004*p.y);
-        q.x-=a*6*sway+b*6*gust(t-.005*p.y+.7)+c*5*gust(t-.004*p.x);
-        q.y+=a*2*gust(t-.004*p.y-.17)+b*1.6*sway+c*4*sin(2.4*t)*smoothstep(0,23,p.y);
+        // The fine outer curls lag the main lock and settle a little later.
+        // Reuse the existing silhouette weights so the roots stay anchored.
+        if (a+b>0) {
+            float rightTip=smoothstep(448,477,p.x)*smoothstep(168,196,p.y);
+            float leftTip=smoothstep(270,302,p.y);
+            float flyaway=smoothstep(325,349,p.x)*(1-smoothstep(283,296,p.y));
+            float rightTime=t-.004*p.y-.105*rightTip;
+            float leftTime=t-.005*p.y+.7-.085*leftTip+.09*flyaway;
+            float2 right=float2(-6*gust(rightTime),2*gust(rightTime-.17));
+            float2 left=float2(-6*gust(leftTime),1.6*gust(leftTime-.19));
+            right+=rightTip*float2(.36,.56)*sin(4.35*rightTime+.8);
+            left+=leftTip*float2(.46,-.19)*sin(4.1*leftTime);
+            left+=flyaway*float2(.12,.69)*sin(4.65*leftTime+.5);
+            q+=a*right+b*left;
+        }
+        q.x-=c*5*gust(t-.004*p.x);
+        q.y+=c*4*sin(2.4*t)*smoothstep(0,23,p.y);
         float travel=length(q-p);
         if (travel>.001) col=lerp(col,hairOver(p,q,col),smoothstep(0,.65,travel));
     }
