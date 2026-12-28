@@ -8,21 +8,24 @@ pub fn draw(ui: &mut Ui) {
     let mut a = ui.p.area().inset(22.0, 20.0);
     let day = st.today();
 
-    // The head is also the handle for moving the board.
+    // Page::hit searches in reverse. Register the drag surface first so
+    // controls added later retain their normal clicks and hover effects.
+    let area = ui.p.area();
+    let background = ui.spot(area, tr("Move"), 0.0, Act::None);
+    background.drag = Some(crate::desktop::DRAG.into());
+    background.glow = None;
+
     let mut head = a.cut_top(42.0);
     let welcome = head.cut_top(23.0);
     ui.text(&greeting(st), welcome, 15.0, 700, c.text);
     ui.text(&long_date(day), head, 12.0, 400, c.dim);
-    ui.spot(head, tr("Add to today"), 10.0, Act::AgendaAdd);
+    ui.spot(head, tr("Add to today"), 10.0, Act::AgendaAdd).drag = Some(crate::desktop::DRAG.into());
     let minutes = smooth_core::date::minutes(st.now);
     let clock = format!("{:02}:{:02}", minutes / 60, minutes % 60);
     let height = (a.h - 350.0).clamp(42.0, 94.0);
     let time_area = a.cut_top(height);
     let size = (time_area.w * 0.70 * 100.0 / ui.p.measure(&clock, 100.0, 600).max(1.0)).min(height / 1.15);
     ui.center(&clock, time_area, size, 600, c.text);
-    for region in [welcome, time_area] {
-        ui.spot(region, tr("Move"), 10.0, Act::None).drag = Some(crate::desktop::DRAG.into());
-    }
     use crate::life::{snapshot, time};
     let v = snapshot();
     let now = smooth_platform::util::now() * 1000;
