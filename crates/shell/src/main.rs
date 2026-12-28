@@ -5,6 +5,7 @@ mod clips;
 mod desktop;
 mod drop;
 mod guard;
+mod snow;
 mod icons;
 mod input;
 mod install;
@@ -105,6 +106,7 @@ fn run(trial: bool) {
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);
         guard::start();
+        if !how.hands_off { snow::start(); }
     }
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |p| {

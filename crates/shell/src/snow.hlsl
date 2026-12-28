@@ -1,0 +1,87 @@
+Texture2D photo : register(t0);
+SamplerState linearClamp : register(s0);
+cbuffer Frame : register(b0) { float t; float2 viewport; float pad; }
+
+float4 vs(uint id : SV_VertexID) : SV_Position {
+    return float4(id == 2 ? 3 : -1, id == 1 ? 3 : -1, 0, 1);
+}
+float bell(float2 d) { return exp2(-dot(d,d)); }
+float mask(float2 p, float2 center, float2 size) {
+    float2 d=(p-center)/size;
+    return 1-smoothstep(.28,1,dot(d,d));
+}
+float3 hash(float2 p) {
+    float3 v=frac(p.xyx*float3(.1031,.1030,.0973));
+    v+=dot(v,v.yzx+33.33);
+    return frac((v.xxy+v.yzz)*v.zyx);
+}
+// Depth controls velocity, defocus and apparent flake radius.
+float flakes(float2 p, float z, float spacing, float wind) {
+    float2 grid=(p-float2(wind,54*t)*z)/spacing+z*43;
+    float3 r=hash(floor(grid));
+    float2 d=(frac(grid)-.23-.54*r.xy)*spacing;
+    d.x+=spacing*.105*sin(t*(1+r.z)+r.y*31);
+    d.x+=.32*d.y;
+    d.y*=.74;
+    float radius=(.5+.86*r.z)*z;
+    float blur=.36+abs(z-1.3)*.76;
+    return (.25+.75*r.z)*(1-smoothstep(max(0,radius-blur),radius+blur,length(d)))/max(1,blur);
+}
+float gust(float s) {
+    return .64*sin(1.95*s)+.31*sin(3.63*s+.4)+.13*sin(5.2*s);
+}
+float3 sampleAt(float2 p) { return photo.SampleLevel(linearClamp,p/float2(1280,720),0).rgb; }
+float3 eyelid(float3 col,float2 q,float2 axis,float2 size,float closed) {
+    float2 d=float2(dot(q,axis),dot(q,float2(-axis.y,axis.x)))/size;
+    float edge=1-smoothstep(.78,1.05,abs(d.x));
+    float arc=.66*(1-d.x*d.x);
+    float lid=lerp(-1.2,arc,closed);
+    float shade=edge*smoothstep(-1.3,-.7,d.y)*(1-smoothstep(lid,lid+.18,d.y));
+    col=lerp(col,float3(.61,.50,.52)+.05*d.y,shade*closed);
+    float lash=edge*(1-smoothstep(.08,.23,abs(d.y-lid)));
+    return lerp(col,float3(.085,.052,.077),lash*closed)+float3(.14,.32,.27)*bell((d+.2)*6)*(1-closed)*(.68+.32*sin(3*t));
+}
+float4 ps(float4 position:SV_Position):SV_Target {
+    float2 p=(position.xy-.5*viewport)/max(viewport.x/1280,viewport.y/720)+float2(640,360);
+    float2 q=p;
+    float breath=sin(t*1.62);
+    if(p.x<600) {
+        q.y+=1.55*breath*mask(p,float2(340,343),float2(215,107));
+        float a=mask(p,float2(450,213),float2(67,69))*smoothstep(145,239,p.y);
+        float b=mask(p,float2(316,277),float2(75,62))*smoothstep(210,300,p.y);
+        float c=mask(p,float2(379,26),float2(76,52))*smoothstep(306,400,p.x);
+        float fringe=mask(p,float2(308,144),float2(76,37));
+        float sway=gust(t-.004*p.y);
+        q.x-=a*12*sway+b*10*gust(t-.005*p.y+.7)+c*6*gust(t-.004*p.x)+fringe*1.35*sway;
+        q.y+=a*4*gust(t-.004*p.y-.17)+b*3*sway+c*4*sin(2.4*t)*smoothstep(0,23,p.y);
+    }
+    float3 col=sampleAt(q);
+    float cycle=fmod(t,11.7);
+    float blink=1-smoothstep(.018,.137,min(abs(cycle-3.3),abs(cycle-8.45)));
+    if(p.x<400 && p.y<215) {
+        col=eyelid(col,p-float2(303,195),float2(.97,-.24),float2(16,10),blink);
+        col=eyelid(col,p-float2(371,171),float2(.81,-.586),float2(10,12),blink);
+    }
+    if(p.x>354 && p.x<523 && p.y<290) {
+        float age=frac(t*.258);
+        float fog=0;
+        [unroll] for(int i=0;i<5;i++){
+            float u=saturate(age*1.6-i*.105);
+            float2 center=float2(357+107*u,232-33*u*u+6*sin(7*u+i));
+            fog+=bell((p-center)/float2(5+25*u,2+17*u))*sin(3.14159*u)*(1-u);
+        }
+        col+=float3(.063,.081,.097)*fog*smoothstep(355,378,p.x);
+    }
+    float2 light=p-float2(966,512);
+    float2 farLight=p-float2(1210,265);
+    float cone=bell(float2(light.x-80,light.y-.44*light.x)/float2(97,36))+
+               bell(float2(farLight.x-56,farLight.y-.46*farLight.x)/float2(67,24));
+    col+=float3(.04,.11,.16)*cone*(.56+.2*sin(2*t)+.24*sin(.91*t));
+    float2 hood=p-float2(730,414);
+    col+=float3(.088,.067,.047)*bell(float2(hood.x-79*sin(.83*t),hood.y-.54*hood.x)/float2(49,11));
+    float wind=-23*t+12*sin(.96*t)+4*sin(2*t);
+    float snow=.37*flakes(p,.63,47,wind)+.61*flakes(p,1.23,83,wind)+
+               .74*flakes(p,2.1,138,wind)+.72*flakes(p,4.6,257,wind);
+    snow*=1-.93*mask(p,float2(327,192),float2(132,105));
+    return float4(lerp(col,float3(.79,.9,1),saturate(snow*(1+cone*2))),1);
+}
