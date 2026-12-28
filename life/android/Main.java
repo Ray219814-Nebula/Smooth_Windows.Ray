@@ -192,46 +192,62 @@ public class Main extends Activity {
     }
     TextView link(LinearLayout row,String title,Runnable action){
         TextView v=text(row,title,15,ACC,12);v.setMinHeight(px(48));v.setGravity(Gravity.CENTER);
-        flex(v);click(v,action);return v;
+        LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,px(44),1);
+        size.setMargins(px(2),0,px(2),0);v.setLayoutParams(size);
+        v.setBackground(glass(24,0x15ffffff,0x09ffffff));v.setTextSize(14);click(v,action);return v;
     }
     void edit(boolean initial,JSONObject src){
         boolean fresh=src==null;
         JSONObject old=fresh?new JSONObject():src;
-        Dialog dialog=new Dialog(this,android.R.style.Theme_Material_NoActionBar);
+        Dialog dialog=new Dialog(this,android.R.style.Theme_Material_Dialog_NoActionBar);
         Window window=dialog.getWindow();
+        window.setGravity(Gravity.BOTTOM);
+        window.setDimAmount(.38f);
+        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        window.setBackgroundDrawable(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[]{0xff222334,0xff11131e,0xff090a10}));
+        dialog.setCanceledOnTouchOutside(false);
         LinearLayout page=new LinearLayout(this);page.setOrientation(1);
-        page.setPadding(px(22),px(14),px(22),px(12));
-        if(Build.VERSION.SDK_INT>=35)page.setOnApplyWindowInsetsListener((v,i)->{
-            android.graphics.Insets inset=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
-            v.setPadding(px(22)+inset.left,px(8)+inset.top,px(22)+inset.right,inset.bottom);return i;
-        });
+        page.setBackground(glass(32,0xfa292a3a,0xfc12141d));
+        page.setPadding(px(21),px(16),px(21),px(18));
         LinearLayout top=line(page);
-        TextView cancel=text(top,"取消",16,DIM,12);cancel.setLayoutParams(new LinearLayout.LayoutParams(px(58),-2));
-        cancel.setMinHeight(px(48));click(cancel,dialog::dismiss);
-        TextView type=text(top,"",16,INK,8);flex(type);type.setGravity(Gravity.CENTER);type.setMinHeight(px(48));
-        TextView save=text(top,"保存",16,ACC,12);save.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        save.setLayoutParams(new LinearLayout.LayoutParams(px(58),-2));save.setMinHeight(px(48));
+        LinearLayout modes=line(top);
+        modes.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        TextView focusChoice=text(modes,"专注",16,INK,0);
+        TextView choreChoice=text(modes,"琐事",16,DIM,0);
+        for(TextView t:new TextView[]{focusChoice,choreChoice}){
+            t.setLayoutParams(new LinearLayout.LayoutParams(px(70),px(46)));
+            t.setGravity(Gravity.CENTER);
+        }
+        TextView close=action(top,"×","取消",dialog::dismiss);
+        close.setTextSize(25);
         ScrollView form=new ScrollView(this);form.setVerticalScrollBarEnabled(false);
-        page.addView(form,new LinearLayout.LayoutParams(-1,0,1));
+        page.addView(form,new LinearLayout.LayoutParams(-1,-2,1));
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);form.addView(root);
-        gap(root,20);
-        EditText name=bare(root,"名称",old.optString("title"),26);
-        name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        gap(root,16);
+        gap(root,14);
+        EditText name=bare(root,"名称",old.optString("title"),23);
+        name.setHintTextColor(0xffc0bfd0);
+        name.setTypeface(Typeface.create(Typeface.SANS_SERIF,550,false));
+        gap(root,6);
         LinearLayout block=group(root,true),chore=group(root,true);
         final boolean[] selected={initial};
+        TextView save=text(page,"保存",16,"#19172a",0);
+        save.setGravity(Gravity.CENTER);save.setTypeface(Typeface.DEFAULT_BOLD);
+        save.setBackground(glass(28,0xffdfd9ff,0xffb7acfa));
+        LinearLayout.LayoutParams saveSize=new LinearLayout.LayoutParams(-1,px(52));
+        saveSize.topMargin=px(12);save.setLayoutParams(saveSize);
         Runnable show=()->{
             block.setVisibility(selected[0]?View.VISIBLE:View.GONE);
             chore.setVisibility(selected[0]?View.GONE:View.VISIBLE);
-            type.setText((selected[0]?"专注时段":"生活琐事")+(fresh?"  ⌄":""));
-            name.setHint(selected[0]?"想专注做什么？":"要记住什么？");
+            paintTab(focusChoice,selected[0]);paintTab(choreChoice,!selected[0]);
+            name.setHint(selected[0]?"这段时间做什么？":"想记下什么？");
+            save.setText(!fresh?"保存修改":selected[0]?"添加专注时段":"记下琐事");
+            form.scrollTo(0,0);
         };
         if(fresh){
-            type.setContentDescription("切换专注时段或生活琐事");
-            click(type,()->{selected[0]=!selected[0];show.run();});
+            click(focusChoice,()->{selected[0]=true;show.run();});
+            click(choreChoice,()->{selected[0]=false;show.run();});
+        }else{
+            (initial?choreChoice:focusChoice).setVisibility(View.GONE);
         }
         show.run();
         java.time.LocalDateTime init=Plan.local(old.optLong("start",Store.now()+900000));
@@ -239,23 +255,52 @@ public class Main extends Activity {
         java.time.LocalDate[] date={init.toLocalDate()};
         java.time.LocalTime[] times={init.toLocalTime().withSecond(0).withNano(0),
             fresh?init.plusHours(1).toLocalTime().withSecond(0).withNano(0):Plan.local(old.optLong("end")).toLocalTime().withSecond(0).withNano(0)};
+        LinearLayout timeRow=line(block);
+        TextView from=text(timeRow,"",32,INK,6);flex(from);
+        TextView span=text(timeRow,"",12,ACC,6);
+        span.setGravity(Gravity.CENTER);
+        span.setLayoutParams(new LinearLayout.LayoutParams(px(76),-2));
+        TextView until=text(timeRow,"",32,INK,6);flex(until);
+        until.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        for(TextView t:new TextView[]{from,until}){
+            t.setTypeface(Typeface.create(Typeface.SANS_SERIF,600,false));
+            t.setFontFeatureSettings("tnum");t.setSingleLine(true);t.setHeight(px(54));
+            t.setAutoSizeTextTypeUniformWithConfiguration(15,32,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
+        View scale=new View(this){
+            final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c){
+                int tickCount=40;
+                p.setStrokeCap(Paint.Cap.ROUND);
+                for(int i=0;i<=tickCount;i++){
+                    float x=px(3)+(getWidth()-px(6))*i/(float)tickCount;
+                    boolean end=i==0||i==tickCount;
+                    int half=px(end?9:i%5==0?6:3);
+                    p.setStrokeWidth(px(end?3:2));p.setColor(end?0xffd0c5ff:i%5==0?0x99c6beff:0x55c6beff);
+                    c.drawLine(x,px(11)-half,x,px(11)+half,p);
+                }
+            }
+        };
+        block.addView(scale,new LinearLayout.LayoutParams(-1,px(22)));
+        gap(block,8);
         TextView dateText=option(block,"日期");
-        Runnable dateLabel=()->dateText.setText(date[0].format(java.time.format.DateTimeFormatter.ofPattern("M月d日  EEEE",Locale.CHINA)));
+        dateText.setTextColor(Color.parseColor(ACC));
+        Runnable dateLabel=()->{
+            java.time.LocalDate today=java.time.LocalDate.now();
+            String tag=date[0].equals(today)?"今天  ":date[0].equals(today.plusDays(1))?"明天  ":"";
+            dateText.setText(tag+date[0].format(java.time.format.DateTimeFormatter.ofPattern(
+                date[0].getYear()==today.getYear()?"M月d日":"yyyy年M月d日",Locale.CHINA))+"  ›");
+        };
         dateLabel.run();
         click((View)dateText.getParent(),()->new DatePickerDialog(this,(picker,y,m,d)->{
             date[0]=java.time.LocalDate.of(y,m+1,d);dateLabel.run();
         },date[0].getYear(),date[0].getMonthValue()-1,date[0].getDayOfMonth()).show());
-        gap(block,12);
-        LinearLayout timeRow=line(block);
-        TextView from=text(timeRow,"",30,INK,10);flex(from);from.setContentDescription("设置开始时间");
-        TextView arrow=text(timeRow,"→",20,DIM,6);arrow.setGravity(Gravity.CENTER);
-        arrow.setLayoutParams(new LinearLayout.LayoutParams(px(36),-2));
-        TextView until=text(timeRow,"",30,INK,10);flex(until);until.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);until.setContentDescription("设置结束时间");
-        TextView span=text(block,"",13,ACC,5);
         Runnable clockLabel=()->{
             from.setText(times[0].toString());until.setText(times[1].toString());
             long delta=java.time.Duration.between(times[0],times[1]).toMinutes();
-            span.setText(delta>0?"共 "+delta+" 分钟":"请选择晚于开始的结束时间");
+            span.setText(delta>0?delta+" 分钟":"时间有误");
+            span.setTextColor(Color.parseColor(delta>0?ACC:"#ffafa9"));
+            from.setContentDescription("开始 "+times[0]);until.setContentDescription("结束 "+times[1]);
         };
         clockLabel.run();
         for(int i=0;i<2;i++){
@@ -267,18 +312,22 @@ public class Main extends Activity {
                 clockLabel.run();
             },times[k].getHour(),times[k].getMinute(),true).show());
         }
-        gap(block,28);rule(block);gap(block,15);
+        gap(block,4);rule(block);gap(block,6);
         JSONArray older=old.optJSONArray("items");StringBuilder lines=new StringBuilder();
         if(older!=null)for(int k=0;k<older.length();k++)lines.append(older.optJSONObject(k).optString("text")).append("\n");
-        EditText n=bare(block,"添加待办，换行继续",lines.toString().trim(),17);
+        EditText n=bare(block,"＋  添加待办，换行继续",lines.toString().trim(),17);
         n.setSingleLine(false);n.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        n.setGravity(Gravity.TOP);n.setMinLines(2);
+        n.setGravity(Gravity.TOP);n.setMinLines(1);n.setMinHeight(px(52));n.setHintTextColor(0xffb1b2c0);
+        LinearLayout quick=line(chore);
+        if(fresh)gap(chore,10);
+        else quick.setVisibility(View.GONE);
         LinearLayout duration=line(chore);
         flex(text(duration,"预计用时",15,DIM,10));
         EditText len=bare(duration,"分钟",String.valueOf(Plan.length(old)),17);
         len.setInputType(2);len.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         len.setLayoutParams(new LinearLayout.LayoutParams(px(75),-2));
         TextView unit=text(duration," 分钟",15,DIM,10);unit.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        rule(chore);
         TextView place=option(chore,"场景");
         place.setText(old.optString("place","室内"));
         click((View)place.getParent(),()->place.setText("室内".contentEquals(place.getText())?"外出":"室内"));
@@ -301,6 +350,7 @@ public class Main extends Activity {
             });
         });
         TextView deadline=option(chore,"完成期限");
+        for(TextView t:new TextView[]{deadline,place,reminder})t.setTextColor(Color.parseColor(ACC));
         List<String> choices=new ArrayList<>(Arrays.asList("不限","今天首次专注前","明天首次专注前"));
         if(!old.optString("before").isEmpty())choices.add(old.optString("before")+" 首次专注前");
         int[] choiceIndex={choices.size()>3?3:0};deadline.setText(choices.get(choiceIndex[0]));
@@ -310,18 +360,24 @@ public class Main extends Activity {
             menu("完成期限",choices.toArray(new String[0]),acts);
         });
         if(fresh){
-            gap(chore,18);rule(chore);gap(chore,8);
-            LinearLayout quick=line(chore);
+
             link(quick,"洗衣服",()->{name.setText("晾衣服");len.setText("10");place.setText("室内");delay[0]=50;reminder.setText("50 分钟后");});
             link(quick,"取快递",()->{name.setText("取快递");len.setText("15");place.setText("外出");delay[0]=0;reminder.setText("不提醒");});
             link(quick,"理发",()->{name.setText("理发");len.setText("60");place.setText("外出");delay[0]=0;reminder.setText("不提醒");});
         }
-        dialog.setContentView(page);dialog.show();window.setLayout(-1,-1);
+        dialog.setContentView(page);dialog.show();
+        WindowManager.LayoutParams attrs=window.getAttributes();
+        attrs.width=Math.min(px(490),getResources().getDisplayMetrics().widthPixels-px(20));
+        attrs.height=WindowManager.LayoutParams.WRAP_CONTENT;
+        attrs.y=px(10);window.setAttributes(attrs);
+        page.setTranslationY(px(24));page.setAlpha(.2f);
+        page.animate().translationY(0).alpha(1).setDuration(210).start();
         save.setOnClickListener(v->{
             boolean focus=selected[0];
             try{
                 String title=name.getText().toString().trim();
-                if(title.isEmpty()||title.length()>100)throw new Exception();
+                if(title.isEmpty()){name.requestFocus();toast("先写个名称");return;}
+                if(title.length()>100){toast("名称最多 100 字");return;}
                 JSONObject t=new JSONObject(old.toString()).put("kind",focus?"focus":"chore").put("title",title)
                     .put("id",fresh?UUID.randomUUID().toString():old.optString("id")).put("done",false).put("due",old.optLong("due"));
                 if(focus){
