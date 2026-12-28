@@ -151,7 +151,7 @@ unsafe fn play(path: &str) -> Result<()> {
         let (mut vs, mut ps, mut buf) = (None, None, None);
         dev.CreateVertexShader(&compile(c"vs", c"vs_5_0")?, None, Some(&mut vs))?;
         dev.CreatePixelShader(&compile(c"ps", c"ps_5_0")?, None, Some(&mut ps))?;
-        dev.CreateBuffer(&D3D11_BUFFER_DESC { ByteWidth: 32, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() }, None, Some(&mut buf))?;
+        dev.CreateBuffer(&D3D11_BUFFER_DESC { ByteWidth: 48, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() }, None, Some(&mut buf))?;
         ctx.VSSetShader(vs.as_ref(), None);
         ctx.PSSetShader(ps.as_ref(), None);
         ctx.PSSetShaderResources(0, Some(&[srv]));
@@ -196,8 +196,8 @@ unsafe fn play(path: &str) -> Result<()> {
                 thread::sleep(Duration::from_millis(180));
                 continue;
             }
-            let [a, b, c, d] = hair.bend;
-            let data = [time, width as f32, height as f32, 0., a, b, c, d];
+            let [a, b, c, d, e, f, g, k] = hair.bend;
+            let data = [time, width as f32, height as f32, 0., a, b, c, d, e, f, g, k];
             ctx.UpdateSubresource(buf.as_ref().unwrap(), 0, None, data.as_ptr().cast(), 0, 0);
             ctx.OMSetRenderTargets(Some(std::slice::from_ref(&target)), None);
             ctx.Draw(3, 0);
@@ -220,8 +220,8 @@ unsafe fn play(path: &str) -> Result<()> {
 // momentum. Substeps keep the response consistent at 15 and 30 fps.
 #[derive(Default)]
 struct Hair {
-    bend: [f32; 4],
-    velocity: [f32; 4],
+    bend: [f32; 8],
+    velocity: [f32; 8],
 }
 
 impl Hair {
@@ -232,9 +232,16 @@ impl Hair {
             let t = time + h * step as f32;
             let wind = 0.60 * (1.8*t + 0.45*(0.71*t).sin()).sin()
                 + 0.27 * (3.35*t).sin() + 0.13 * (5.24*t).sin();
-            let [left, _, right, _] = self.bend;
-            let targets = [wind, left, 0.91*wind + 0.09*(4.2*t).sin(), right];
-            for (i, frequency) in [10.0, 5.6, 12.0, 6.8].into_iter().enumerate() {
+            let [left, tip, right, _, _, _, _, _] = self.bend;
+            // The outer highlight catches gusts first. The tucked strands trail the tip.
+            let targets = [
+                wind, left, 0.91*wind + 0.09*(4.2*t).sin(), right,
+                0.82*wind + 0.18*(5.1*t).sin(),
+                0.68*left + 0.32*tip,
+                0.78*tip + 0.12*(3.7*t).sin(),
+                0.72*wind + 0.19*(4.6*t + 1.3).sin(),
+            ];
+            for (i, frequency) in [10.0, 5.6, 12.0, 6.8, 8.6, 4.4, 6.2, 5.1].into_iter().enumerate() {
                 let spring = frequency * frequency * (targets[i] - self.bend[i]);
                 let drag = frequency * (if i % 2 == 0 { 1.45 } else { 0.94 });
                 self.velocity[i] += h * (spring - drag * self.velocity[i]);

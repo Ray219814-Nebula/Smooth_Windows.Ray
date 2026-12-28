@@ -1,6 +1,6 @@
 Texture2D photo : register(t0);
 SamplerState linearClamp : register(s0);
-cbuffer Frame : register(b0) { float t; float2 viewport; float pad; float4 bend; }
+cbuffer Frame : register(b0) { float t; float2 viewport; float pad; float4 bend; float4 tuft; }
 
 float4 vs(uint id : SV_VertexID) : SV_Position {
     return float4(id == 2 ? 3 : -1, id == 1 ? 3 : -1, 0, 1);
@@ -77,6 +77,16 @@ float3 hairOver(float2 p, float2 q, float3 base) {
     return lerp(base,moving,alpha);
 }
 
+// Tapered loose strands. The control points bow before the ends catch up.
+float strand(float2 p, float y0, float y1, float4 xs) {
+    float u=saturate((p.y-y0)/(y1-y0));
+    float v=1-u;
+    float x=dot(xs,float4(v*v*v,3*v*v*u,3*v*u*u,u*u*u));
+    float slope=3*dot(xs.yzw-xs.xyz,float3(v*v,2*v*u,u*u))/(y1-y0);
+    float d=abs(p.x-x)*rsqrt(1+slope*slope);
+    return smoothstep(0,.18,u)*(1-smoothstep(.73,1,u))*(1-smoothstep(.03,.49-.16*u,d));
+}
+
 float4 ps(float4 position:SV_Position):SV_Target {
     float2 p=(position.xy-.5*viewport)/max(viewport.x/1280,viewport.y/720)+float2(640,360);
     float3 col=sampleAt(p);
@@ -97,14 +107,29 @@ float4 ps(float4 position:SV_Position):SV_Target {
         float l=lerp(bend.x,bend.y,smoothstep(263,314,p.y));
         float r=lerp(bend.z,bend.w,smoothstep(178,230,p.y));
         // Curved ends swing across the lock, lifting slightly at full deflection.
-        q+=left*float2(-10*l,2.6*l+1.1*l*l);
-        q+=wisp*left*float2(-1.7*bend.y,5.4*bend.y);
+        // Split the fan along the painted locks, keeping a shared attachment.
+        float inner=1-smoothstep(310,331,p.x-.36*(p.y-290));
+        float tail=smoothstep(282,312,p.y);
+        float follow=lerp(l,tuft.y,inner*tail);
+        float2 drift=float2(-6.2*follow,1.6*follow+.85*follow*follow);
+        drift.x-=tail*2.1*tuft.z;
+        float2 flick=float2(-2.6*tuft.x,5.6*tuft.x+1.8*tuft.w);
+        q+=left*lerp(drift,flick,wisp);
         q+=right*float2(-7.2*r,2.7*r+1.1*r*r);
 
         q.x-=c*5*gust(t-.004*p.x);
         q.y+=c*4*sin(2.4*t)*smoothstep(0,23,p.y);
         float travel=length(q-p);
         if (travel>.001) col=lerp(col,hairOver(p,q,col),smoothstep(0,.65,travel));
+        if (p.x>258 && p.x<372 && p.y>219 && p.y<326) {
+            float outer=strand(p,229,299-3*tuft.w,
+                float4(269,272+3*bend.x,282+6*tuft.x,314+10*tuft.w));
+            float lower=strand(p,266,314-2*tuft.y,
+                float4(296,308+2*bend.x,331+7*bend.y,312+11*tuft.y));
+            float fine=strand(p,272,322-3*tuft.z,
+                float4(310,321+2*bend.x,348+8*bend.y,324+12*tuft.z));
+            col=lerp(col,float3(.64,.55,.49),.53*outer+.42*lower+.50*fine);
+        }
     }
 
     float cycle=fmod(t,11.7);
