@@ -151,7 +151,7 @@ unsafe fn play(path: &str) -> Result<()> {
         let (mut vs, mut ps, mut buf) = (None, None, None);
         dev.CreateVertexShader(&compile(c"vs", c"vs_5_0")?, None, Some(&mut vs))?;
         dev.CreatePixelShader(&compile(c"ps", c"ps_5_0")?, None, Some(&mut ps))?;
-        dev.CreateBuffer(&D3D11_BUFFER_DESC { ByteWidth: 48, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() }, None, Some(&mut buf))?;
+        dev.CreateBuffer(&D3D11_BUFFER_DESC { ByteWidth: 144, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() }, None, Some(&mut buf))?;
         ctx.VSSetShader(vs.as_ref(), None);
         ctx.PSSetShader(ps.as_ref(), None);
         ctx.PSSetShaderResources(0, Some(&[srv]));
@@ -197,7 +197,11 @@ unsafe fn play(path: &str) -> Result<()> {
                 continue;
             }
             let [a, b, c, d, e, f, g, k] = hair.bend;
-            let data = [time, width as f32, height as f32, 0., a, b, c, d, e, f, g, k];
+            let mut data = [0.0f32; 36];
+            data[..12].copy_from_slice(&[time, width as f32, height as f32, 0., a, b, c, d, e, f, g, k]);
+            hair.curls[0].offsets(7.0, &mut data[12..20]);
+            hair.curls[1].offsets(6.0, &mut data[20..28]);
+            hair.curls[2].offsets(8.0, &mut data[28..36]);
             ctx.UpdateSubresource(buf.as_ref().unwrap(), 0, None, data.as_ptr().cast(), 0, 0);
             ctx.OMSetRenderTargets(Some(std::slice::from_ref(&target)), None);
             ctx.Draw(3, 0);
@@ -220,6 +224,7 @@ unsafe fn play(path: &str) -> Result<()> {
 // momentum. Substeps keep the response consistent at 15 and 30 fps.
 #[derive(Default)]
 struct Hair {
+    curls: [Curl; 3],
     bend: [f32; 8],
     velocity: [f32; 8],
 }
@@ -234,6 +239,10 @@ impl Hair {
                 + 0.27 * (3.35*t).sin() + 0.13 * (5.24*t).sin();
             let [left, tip, right, _, _, _, _, _] = self.bend;
             // The outer highlight catches gusts first. The tucked strands trail the tip.
+            let breeze = wind - tip + 0.22 * (6.1 * t).sin();
+            self.curls[0].step(h, 0.08 * left, 0.86 * wind + 0.65 * breeze, 10.5);
+            self.curls[1].step(h, 0.15 * self.bend[4], wind - left + 0.3 * wind, 13.0);
+            self.curls[2].step(h, 0.12 * self.bend[5], breeze - 0.19 * wind, 9.0);
             let targets = [
                 wind, left, 0.91*wind + 0.09*(4.2*t).sin(), right,
                 0.82*wind + 0.18*(5.1*t).sin(),
@@ -247,6 +256,39 @@ impl Hair {
                 self.velocity[i] += h * (spring - drag * self.velocity[i]);
                 self.bend[i] += h * self.velocity[i];
             }
+        }
+    }
+}
+
+// Four fixed-length links below a moving attachment. Angles are measured
+// from the painted tangent. Only the attachment is prescribed.
+#[derive(Default)]
+struct Curl {
+    angle: [f32; 4],
+    speed: [f32; 4],
+}
+
+impl Curl {
+    fn step(&mut self, h: f32, drive: f32, gust: f32, stiffness: f32) {
+        let old = self.angle;
+        for i in 0..4 {
+            let parent = if i == 0 { drive } else { old[i - 1] };
+            // No return spring to a fixed point beyond the last link.
+            let reaction = if i == 3 { 0.0 } else { 0.24 * (old[i + 1] - old[i]) };
+            let omega = stiffness * (1.0 - 0.12 * i as f32);
+            let torque = parent - old[i] + reaction + gust * [0.01, 0.045, 0.13, 0.26][i];
+            self.speed[i] += h * (omega * omega * torque - 1.18 * omega * self.speed[i]);
+            self.angle[i] += h * self.speed[i];
+        }
+    }
+
+    fn offsets(&self, link: f32, out: &mut [f32]) {
+        let (mut across, mut lift) = (0.0, 0.0);
+        for (pair, angle) in out.chunks_exact_mut(2).zip(self.angle) {
+            let (s, c) = angle.sin_cos();
+            across += link * s;
+            lift += link * (1.0 - c);
+            pair.copy_from_slice(&[across, lift]);
         }
     }
 }

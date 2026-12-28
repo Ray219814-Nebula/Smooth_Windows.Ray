@@ -1,6 +1,6 @@
 Texture2D photo : register(t0);
 SamplerState linearClamp : register(s0);
-cbuffer Frame : register(b0) { float t; float2 viewport; float pad; float4 bend; float4 tuft; }
+cbuffer Frame : register(b0) { float t; float2 viewport; float pad; float4 bend; float4 tuft; float4 joints[6]; }
 
 float4 vs(uint id : SV_VertexID) : SV_Position {
     return float4(id == 2 ? 3 : -1, id == 1 ? 3 : -1, 0, 1);
@@ -87,6 +87,12 @@ float strand(float2 p, float y0, float y1, float4 xs) {
     return smoothstep(0,.18,u)*(1-smoothstep(.73,1,u))*(1-smoothstep(.03,.49-.16*u,d));
 }
 
+// Interpolate the integrated offsets along each painted curl.
+float2 curl(float u, float4 first, float4 last) {
+    float4 w=saturate(u-float4(0,1,2,3));
+    return w.x*first.xy+w.y*(first.zw-first.xy)
+          +w.z*(last.xy-first.zw)+w.w*(last.zw-last.xy);
+}
 float4 ps(float4 position:SV_Position):SV_Target {
     float2 p=(position.xy-.5*viewport)/max(viewport.x/1280,viewport.y/720)+float2(640,360);
     float3 col=sampleAt(p);
@@ -112,9 +118,17 @@ float4 ps(float4 position:SV_Position):SV_Target {
         float tail=smoothstep(282,312,p.y);
         float follow=lerp(l,tuft.y,inner*tail);
         float2 drift=float2(-6.2*follow,1.6*follow+.85*follow*follow);
-        drift.x-=tail*2.1*tuft.z;
+        drift.x*=1-.37*tail;
         float2 flick=float2(-2.6*tuft.x,5.6*tuft.x+1.8*tuft.w);
-        q+=left*lerp(drift,flick,wisp);
+        if (left>0) {
+            float2 mainTip=curl((p.y-286)/7,joints[0],joints[1]);
+            float2 loose=curl((p.y-276)/8,joints[4],joints[5]);
+            float2 curled=curl((p.x-333)/6,joints[2],joints[3]);
+            float2 offset=lerp(mainTip,loose,inner);
+            drift+=float2(-offset.x,offset.y);
+            flick+=float2(curled.y,curled.x);
+            q+=left*lerp(drift,flick,wisp);
+        }
         q+=right*float2(-7.2*r,2.7*r+1.1*r*r);
 
         q.x-=c*5*gust(t-.004*p.x);
@@ -125,9 +139,9 @@ float4 ps(float4 position:SV_Position):SV_Target {
             float outer=strand(p,229,299-3*tuft.w,
                 float4(269,272+3*bend.x,282+6*tuft.x,314+10*tuft.w));
             float lower=strand(p,266,314-2*tuft.y,
-                float4(296,308+2*bend.x,331+7*bend.y,312+11*tuft.y));
+                float4(296,308+2*bend.x,331+7*bend.y,312+7*tuft.y+joints[5].z));
             float fine=strand(p,272,322-3*tuft.z,
-                float4(310,321+2*bend.x,348+8*bend.y,324+12*tuft.z));
+                float4(310,321+2*bend.x,348+8*bend.y,324+7*tuft.z+joints[1].z));
             col=lerp(col,float3(.64,.55,.49),.53*outer+.42*lower+.50*fine);
         }
     }
