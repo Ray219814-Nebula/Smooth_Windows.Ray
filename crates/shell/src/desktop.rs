@@ -290,7 +290,7 @@ fn tile_start(sh: &Shared, name: &str) -> f32 {
 
 pub fn bounds(d: &Desktop, sh: &Shared, ctx: Ctx, i: usize, open: bool) -> Rect {
     if i == d.board() {
-        let (w, h) = (330.0_f32.min(ctx.w - 32.0), 460.0_f32.min(ctx.h - 120.0));
+        let (w, h) = (330.0_f32.min(ctx.w - 32.0), 556.0_f32.min(ctx.h - 120.0));
         let default = ((ctx.w - w - 26.0).clamp(0.0, (ctx.w - w).max(0.0)), ((ctx.h - h) / 2.0).clamp(24.0, (ctx.h - h - 24.0).max(24.0)));
         let (x, y) = d.pos.get(i).copied().flatten().map_or(default, |p| (p[0], p[1]));
         let x = x.clamp(0.0, (ctx.w - w).max(0.0));
