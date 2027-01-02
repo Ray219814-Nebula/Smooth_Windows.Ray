@@ -228,10 +228,28 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Step aside for games"), tr("Hides everything and lets go of the keyboard while a game is full screen"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
         }
         Page::Look => {
+            l.section(tr("Desktop wallpaper"));
+            let status = if st.wallpaper_busy {
+                tr("Changing wallpaper…")
+            } else if !st.wallpaper_status.is_empty() {
+                &st.wallpaper_status
+            } else {
+                st.wallpaper_path.as_deref().and_then(|p| std::path::Path::new(p).file_name()?.to_str()).unwrap_or(tr("Automatic"))
+            };
+            l.button(tr("Desktop picture"), status, tr("Choose wallpaper"), Act::ChooseWallpaper);
+            l.button(tr("Windows background"), tr("Fit, slideshow and multiple displays"), tr("Personalisation"), Act::Url("ms-settings:personalization-background".into()));
+            if let Some(path) = &st.snow_original {
+                let current = st.wallpaper_path.as_ref().is_some_and(|p| p.eq_ignore_ascii_case(path));
+                let hint = if current && st.snow_playing { tr("Playing on the original picture") } else { tr("Only on the original picture with one display") };
+                l.toggle(tr("Snow animation"), hint, cfg.desk.snow, |c| c.desk.snow ^= true);
+                if !current {
+                    l.button(tr("Original snow picture"), "", tr("Restore"), Act::Wallpaper(path.clone()));
+                }
+            }
             l.section(tr("Glass"));
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             l.pick(
-                tr("Background"),
+                tr("Glass background"),
                 tr("Live blurs what is behind; wallpaper costs less"),
                 picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
             );

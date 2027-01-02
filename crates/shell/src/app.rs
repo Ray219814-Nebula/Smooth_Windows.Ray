@@ -232,6 +232,9 @@ impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
         let cfg = Config::load(&file("config.toml"));
+        if !run.trial && !run.hands_off {
+            crate::snow::start(cfg.desk.snow);
+        }
         let look = util::system_look();
         win::register()?;
         let host = win::host()?;
@@ -518,6 +521,11 @@ impl App {
     fn tick(&mut self, t: Tick) {
         match t {
             Tick::Desktop => {
+                let playing = crate::snow::playing();
+                if self.st.snow_playing != playing {
+                    self.st.snow_playing = playing;
+                    self.dirty |= topic::WALL;
+                }
                 if crate::life::refresh() { self.dirty |= topic::AGENDA; }
                 if let Some(title) = crate::life::due_notice() {
                     self.dirty |= topic::AGENDA;
@@ -1082,7 +1090,29 @@ impl App {
                     self.agents(now);
                 }
             }
-            Msg::Wallpaper(small, accent, blurred) => {
+            Msg::WallpaperSet(result) => {
+                st.wallpaper_busy = false;
+                self.dirty |= topic::WALL;
+                match result {
+                    Ok(Some(path)) => {
+                        self.wallpaper();
+                        self.say(tr("Wallpaper changed"), &util::file_stem(&path));
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        st.wallpaper_status = format!("{} · {e}", tr("Could not change wallpaper"));
+                        self.say(tr("Could not change wallpaper"), &e);
+                    }
+                }
+            }
+            Msg::Wallpaper(request, path, small, accent, blurred) => {
+                if request != st.wallpaper_request {
+                    return;
+                }
+                if st.wallpaper_path != path {
+                    st.wallpaper_status.clear();
+                }
+                st.wallpaper_path = path;
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
@@ -1158,10 +1188,11 @@ impl App {
         }
         self.dirty = topic::ALL;
     }
-    pub fn wallpaper(&self) {
+    pub fn wallpaper(&mut self) {
         let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v);
+        self.st.wallpaper_request = self.st.wallpaper_request.wrapping_add(1);
+        jobs::wallpaper(&self.link, self.st.wallpaper_request, main, v);
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
@@ -2041,6 +2072,9 @@ impl App {
         }
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);
+        }
+        if was.desk.snow != now.desk.snow {
+            crate::snow::enable(now.desk.snow);
         }
         if was.desk != now.desk {
             self.st.desktop.configure(&now.desk);

@@ -180,6 +180,8 @@ pub struct Desk {
     pub enabled: bool,
     /// The clock, weather, music and next-event board on the right of the desktop.
     pub board: bool,
+    /// Only animate the picture named in the optional snow-scene.txt.
+    pub snow: bool,
     /// Where the board was put by hand: the top-left corner, in interface units.
     pub board_pos: Option<[f32; 2]>,
 }
@@ -192,6 +194,7 @@ impl Default for Desk {
             hidden: vec![],
             enabled: true,
             board: false,
+            snow: true,
             board_pos: None,
         }
     }

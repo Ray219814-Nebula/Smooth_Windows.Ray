@@ -11,7 +11,7 @@ use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wins};
 use std::time::{Duration, Instant};
 
 /// Where an action was started.
@@ -364,9 +364,20 @@ impl App {
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
 
-            Act::Wallpaper(p) => util::thread("set wallpaper", move || {
-                wallpaper::set(&p);
-            }),
+            Act::ChooseWallpaper | Act::Wallpaper(_) => {
+                if self.st.wallpaper_busy {
+                    return;
+                }
+                let path = if let Act::Wallpaper(p) = a { Some(p) } else { None };
+                if path.is_none() {
+                    self.expect();
+                    self.close(false);
+                }
+                self.st.wallpaper_busy = true;
+                self.st.wallpaper_status.clear();
+                self.dirty |= topic::WALL;
+                jobs::set_wallpaper(&self.link, path);
+            }
             Act::ScreenDay(d) => {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;

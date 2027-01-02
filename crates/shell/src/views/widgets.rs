@@ -136,10 +136,20 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Kaggle => kaggle(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
-            title(ui, &mut a, tr("Wallpaper"), "");
+            let hint = if st.wallpaper_busy {
+                tr("Changing wallpaper…")
+            } else if !st.wallpaper_status.is_empty() {
+                tr("Could not change wallpaper")
+            } else {
+                ""
+            };
+            title(ui, &mut a, tr("Wallpaper"), hint);
             a.cut_top(4.0);
             let foot = a.cut_bottom(34.0);
             a.cut_bottom(10.0);
+            let mut foot = foot;
+            ui.button(foot.cut_left(foot.w / 2.0 - 4.0), None, tr("Choose wallpaper"), Kind::Primary, Act::ChooseWallpaper);
+            foot.cut_left(8.0);
             ui.button(foot, None, tr("Personalisation"), Kind::Normal, Act::Url("ms-settings:personalization-background".into()));
             ui.out.body = Some((a, st.wallpapers.len().div_ceil(3) as f32 * 88.0));
         }
@@ -590,6 +600,9 @@ pub fn body(ui: &mut Ui, w: &What) {
             match st.icon(&format!("wall:{p}")) {
                 Some(b) => ui.p.image(&b, r, 12.0, 1.0),
                 None => ui.p.fill(r, 12.0, ui.c.card),
+            }
+            if st.wallpaper_path.as_ref().is_some_and(|path| path.eq_ignore_ascii_case(p)) {
+                ui.p.circle(r.right() - 12.0, r.y + 12.0, 5.0, ui.c.accent);
             }
             let name = smooth_platform::util::file_stem(p);
             ui.spot(r, &name, 12.0, Act::Wallpaper(p.clone()));

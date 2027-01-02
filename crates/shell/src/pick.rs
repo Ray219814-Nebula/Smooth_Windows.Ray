@@ -25,6 +25,26 @@ pub fn file() -> Option<String> {
     }
 }
 
+/// Called on a fresh worker initialized as MTA by util::thread.
+pub fn wallpaper() -> Result<Option<String>> {
+    unsafe {
+        CoUninitialize();
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)?;
+        d.SetTitle(&HSTRING::from(tr("Choose wallpaper")))?;
+        let name = HSTRING::from(tr("Picture"));
+        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.png;*.jpg;*.jpeg;*.bmp;*.webp") }])?;
+        d.SetOptions(d.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST)?;
+        if let Err(e) = d.Show(None) {
+            if e.code() == ERROR_CANCELLED.to_hresult() {
+                return Ok(None);
+            }
+            return Err(e);
+        }
+        Ok(Some(smooth_platform::util::take(d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?)))
+    }
+}
+
 /// Programs and shortcuts from anywhere, perhaps several. Blocks, so call it on its own thread.
 pub fn apps() -> Vec<String> {
     unsafe {

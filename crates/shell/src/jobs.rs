@@ -64,7 +64,8 @@ pub enum Msg {
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
-    Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
+    WallpaperSet(Result<Option<String>, String>),
+    Wallpaper(u64, Option<String>, Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Programs or shortcuts picked to join a collection of the desktop.
@@ -486,10 +487,32 @@ fn codex() -> Option<Plan> {
 }
 
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
-pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
+pub fn set_wallpaper(link: &Link, path: Option<String>) {
+    let link = link.clone();
+    thread("set wallpaper", move || {
+        let picked = match path {
+            Some(p) => Ok(Some(p)),
+            None => crate::pick::wallpaper(),
+        };
+        let result = picked.and_then(|picked| {
+            if let Some(path) = &picked {
+                os::wallpaper::set(path)?;
+            }
+            Ok(picked)
+        });
+        link.send(Msg::WallpaperSet(result.map_err(|e| e.to_string())));
+    });
+}
+
+pub fn wallpaper(link: &Link, request: u64, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
     let link = link.clone();
     thread("wallpaper", move || {
-        let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
+        let picture = os::wallpaper::current(main.0, main.1);
+        let small = os::wallpaper::pixels(&picture, 320, 180);
+        let path = match picture {
+            os::wallpaper::Picture::File(p) => Some(p),
+            _ => None,
+        };
         let accent = smooth_core::color::accent(&small.rgba());
         let blurred = screens
             .into_iter()
@@ -499,7 +522,7 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
                 (id, p)
             })
             .collect();
-        link.send(Msg::Wallpaper(small, accent, blurred));
+        link.send(Msg::Wallpaper(request, path, small, accent, blurred));
     });
 }
 

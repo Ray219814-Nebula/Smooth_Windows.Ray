@@ -78,8 +78,24 @@ fn crop(i: &Pixels, w: u32, h: u32) -> Pixels {
     Pixels { w, h, bgra: out }
 }
 
-pub fn set(path: &str) -> bool {
-    unsafe { desktop().and_then(|d| d.SetWallpaper(PCWSTR::null(), &HSTRING::from(path))).is_ok() }
+/// Reject missing or unreadable pictures before asking Windows to change anything.
+pub fn set(path: &str) -> Result<()> {
+    image::load(path, 64)?;
+    unsafe {
+        let d = desktop()?;
+        d.SetWallpaper(PCWSTR::null(), &HSTRING::from(path))?;
+        // Windows may still be updating its per-monitor cache.
+        for attempt in 0..6 {
+            if attempt != 0 {
+                std::thread::sleep(std::time::Duration::from_millis(160));
+            }
+            let selected = take(d.GetWallpaper(PCWSTR::null())?);
+            if selected.eq_ignore_ascii_case(path) {
+                return Ok(());
+            }
+        }
+        Err(Error::new(windows::Win32::Foundation::E_FAIL, smooth_core::i18n::tr("Windows did not confirm the new picture")))
+    }
 }
 
 /// Pictures to choose from: next to the current one, in Pictures\Wallpapers, and the ones that come with Windows.
@@ -114,4 +130,16 @@ pub fn choices(max: usize) -> Vec<String> {
     }
     out.truncate(max);
     out
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_picture_is_rejected_before_applying() {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap() };
+        let missing = std::env::temp_dir().join(format!("smooth-missing-{}.png", std::process::id()));
+        assert!(!missing.exists());
+        assert!(set(missing.to_str().unwrap()).is_err());
+    }
 }

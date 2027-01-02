@@ -2,6 +2,7 @@
 use smooth_platform::{image, util};
 use std::{
     fs, thread,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 use windows::{
@@ -18,13 +19,41 @@ use windows::{
     core::*,
 };
 
-fn scene() -> Option<String> {
-    let path = util::reg_text(HKEY_CURRENT_USER, r"Control Panel\Desktop", "WallPaper")?;
-    let selected = fs::read_to_string(util::data_dir().join("snow-scene.txt")).ok()?;
-    (path.eq_ignore_ascii_case(selected.trim()) && !path.is_empty()).then_some(path)
+static ENABLED: AtomicBool = AtomicBool::new(false);
+static PLAYING: AtomicBool = AtomicBool::new(false);
+
+pub fn enable(on: bool) {
+    ENABLED.store(on, Ordering::Release);
 }
 
-pub fn start() {
+pub fn playing() -> bool {
+    PLAYING.load(Ordering::Acquire)
+}
+
+pub fn original() -> Option<String> {
+    let selected = fs::read_to_string(util::data_dir().join("snow-scene.txt")).ok()?;
+    let path = selected.trim();
+    std::path::Path::new(path).is_file().then(|| path.to_owned())
+}
+
+fn scene() -> Option<String> {
+    if !ENABLED.load(Ordering::Acquire) {
+        return None;
+    }
+    let path = util::reg_text(HKEY_CURRENT_USER, r"Control Panel\Desktop", "WallPaper")?;
+    let selected = original()?;
+    if !path.eq_ignore_ascii_case(&selected) {
+        return None;
+    }
+    // A stale registry value must never let this opaque layer cover a different picture.
+    match smooth_platform::wallpaper::current(0, 0) {
+        smooth_platform::wallpaper::Picture::File(f) if f.eq_ignore_ascii_case(&selected) => Some(path),
+        _ => None,
+    }
+}
+
+pub fn start(on: bool) {
+    enable(on);
     let _ = thread::Builder::new().name("snow".into()).spawn(|| unsafe {
         if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
             return;
@@ -35,7 +64,8 @@ pub fn start() {
                     let _ = fs::write(util::data_dir().join("snow-error.log"), e.to_string());
                 }
             }
-            thread::sleep(Duration::from_secs(3));
+            PLAYING.store(false, Ordering::Release);
+            thread::sleep(Duration::from_secs(1));
         }
     });
 }
@@ -171,7 +201,7 @@ unsafe fn play(path: &str) -> Result<()> {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-            if !IsWindow(Some(layer.0)).as_bool() {
+            if !ENABLED.load(Ordering::Acquire) || !IsWindow(Some(layer.0)).as_bool() {
                 break;
             }
             if now >= check {
@@ -181,7 +211,7 @@ unsafe fn play(path: &str) -> Result<()> {
                     break;
                 }
                 let _ = GetSystemPowerStatus(&mut power);
-                check = now + Duration::from_secs(2);
+                check = now + Duration::from_millis(900);
             }
             let fg = GetForegroundWindow();
             let mut rect = RECT::default();
@@ -208,6 +238,7 @@ unsafe fn play(path: &str) -> Result<()> {
             chain.Present(1, DXGI_PRESENT(0)).ok()?;
             if first {
                 SetWindowPos(layer.0, Some(icons), 0, 0, width, height, SWP_SHOWWINDOW | SWP_NOACTIVATE)?;
+                PLAYING.store(true, Ordering::Release);
                 first = false;
             }
             let interval = Duration::from_micros(if power.ACLineStatus == 1 { 33333 } else { 66667 });
