@@ -85,12 +85,26 @@ pub fn set(path: &str) -> Result<()> {
         let d = desktop()?;
         d.SetWallpaper(PCWSTR::null(), &HSTRING::from(path))?;
         // Windows may still be updating its per-monitor cache.
-        for attempt in 0..6 {
+        for attempt in 0..21 {
             if attempt != 0 {
-                std::thread::sleep(std::time::Duration::from_millis(160));
+                std::thread::sleep(std::time::Duration::from_millis(120));
             }
-            let selected = take(d.GetWallpaper(PCWSTR::null())?);
-            if selected.eq_ignore_ascii_case(path) {
+            let count = d.GetMonitorDevicePathCount()?;
+            let mut confirmed = false;
+            for i in 0..count {
+                let monitor = take(d.GetMonitorDevicePathAt(i)?);
+                let id = HSTRING::from(monitor);
+                // Windows also lists detached displays, which have no screen rectangle.
+                if d.GetMonitorRECT(&id).is_err() {
+                    continue;
+                }
+                let selected = d.GetWallpaper(&id).map(take).unwrap_or_default();
+                confirmed = selected.eq_ignore_ascii_case(path);
+                if !confirmed {
+                    break;
+                }
+            }
+            if confirmed {
                 return Ok(());
             }
         }
