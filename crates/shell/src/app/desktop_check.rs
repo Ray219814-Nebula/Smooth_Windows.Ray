@@ -232,7 +232,22 @@ fn settings_roundtrip() -> Result<()> {
         assert_eq!(a.screens[0].surface(Slot::Desk(0)).is_some(), collections);
         assert_eq!(a.screens[0].surface(Slot::Desk(board)).is_some(), life);
     }
-    let full = a.screens[0].surface(Slot::Desk(board)).unwrap().rect.h;
+    a.set(|c| c.desk.life_collapsed = false);
+    a.settle();
+    let expanded = a.screens[0].surface(Slot::Desk(board)).unwrap().rect;
+    let full = expanded.h;
+    for collapsed in [true, false] {
+        let surface = a.screens[0].surface(Slot::Desk(board)).unwrap();
+        let arrow = surface.page.out.spots.iter().find(|s| matches!(s.act, Act::Set(_))).unwrap();
+        a.act(arrow.act.clone(), a.keyboard());
+        a.settle();
+        let surface = a.screens[0].surface(Slot::Desk(board)).unwrap();
+        assert_eq!(surface.rect.y, expanded.y);
+        assert_eq!(surface.rect.h < full, collapsed);
+        assert_eq!(surface.page.out.spots.iter().any(|s| matches!(s.act, Act::Life(..))), !collapsed);
+        a.save();
+        assert_eq!(Config::load(&file("config.toml")).desk.life_collapsed, collapsed);
+    }
     a.st.desktop.hidden = true;
     a.set(|c| {
         c.desk.board_clock = false;

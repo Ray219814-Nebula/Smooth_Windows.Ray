@@ -16,6 +16,11 @@ pub fn draw(ui: &mut Ui) {
     background.glow = None;
 
     let mut head = a.cut_top(42.0);
+    let collapsed = st.cfg.desk.life_collapsed;
+    let label = if collapsed { tr("Expand focus and chores") } else { tr("Collapse focus and chores") };
+    let toggle = Act::Set(std::rc::Rc::new(|c| c.desk.life_collapsed ^= true));
+    let button = head.cut_right(36.0).center(34.0, 34.0);
+    ui.icon_button(button, if collapsed { g::DOWN } else { g::UP }, label, toggle).tip = Some(label.into());
     let welcome = head.cut_top(23.0);
     ui.text(&greeting(st), welcome, 15.0, 700, c.text);
     ui.text(&long_date(day), head, 12.0, 400, c.dim);
@@ -23,10 +28,13 @@ pub fn draw(ui: &mut Ui) {
     if st.cfg.desk.board_clock {
         let minutes = smooth_core::date::minutes(st.now);
         let clock = if st.h24() { format!("{:02}:{:02}", minutes / 60, minutes % 60) } else { st.clock(minutes) };
-        let height = (a.h - 350.0).clamp(42.0, 112.0);
+        let height = if collapsed { a.h } else { (a.h - 350.0).clamp(42.0, 112.0) };
         let time_area = a.cut_top(height);
         let size = (time_area.w * f32::from(st.cfg.desk.clock_width) / ui.p.measure(&clock, 100.0, 600).max(1.0)).min(height / 1.15);
         ui.center(&clock, time_area, size, 600, c.text);
+    }
+    if collapsed {
+        return;
     }
     use crate::life::{snapshot, time};
     let v = snapshot();

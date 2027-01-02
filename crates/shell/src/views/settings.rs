@@ -344,6 +344,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Double-click to hide"), tr("Double-click empty desktop space again to restore"), cfg.desk.double_click_hide, |c| c.desk.double_click_hide ^= true);
             l.section(tr("Life board"));
             l.toggle(tr("Show the Life board"), tr("Focus blocks, checklists and chores"), cfg.desk.board, |c| c.desk.board ^= true);
+            l.toggle(tr("Collapse focus and chores"), tr("Use the arrow on the board to toggle this"), cfg.desk.life_collapsed, |c| c.desk.life_collapsed ^= true);
             l.toggle(tr("Board clock"), tr("Uses the clock format from General"), cfg.desk.board_clock, |c| c.desk.board_clock ^= true);
             if cfg.desk.board_clock {
                 l.pick(tr("Clock width"), "", picks!(cfg.desk.clock_width, desk.clock_width; "55%" => 55, "70%" => 70, "85%" => 85));

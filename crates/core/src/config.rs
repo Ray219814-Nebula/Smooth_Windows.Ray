@@ -183,6 +183,7 @@ pub struct Desk {
     /// The Life board can stay visible when the collections are off.
     pub board: bool,
     pub board_clock: bool,
+    pub life_collapsed: bool,
     pub clock_width: u8,
     pub life_reminders: bool,
     /// Only animate the picture named in the optional snow-scene.txt.
@@ -202,6 +203,7 @@ impl Default for Desk {
             double_click_hide: true,
             board: false,
             board_clock: true,
+            life_collapsed: false,
             clock_width: 70,
             life_reminders: true,
             snow: true,

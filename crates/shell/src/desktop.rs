@@ -33,6 +33,7 @@ pub struct Desktop {
     board_enabled: bool,
     double_click_hide: bool,
     board_clock: bool,
+    life_collapsed: bool,
     /// Where things were put by hand: a file path or an app id, and its group.
     pub pins: Vec<DeskPin>,
     /// Keys taken out of the collections for good.
@@ -58,6 +59,7 @@ impl Default for Desktop {
             board_enabled: false,
             double_click_hide: true,
             board_clock: true,
+            life_collapsed: false,
             pins: vec![],
             excluded: vec![],
             visible: false,
@@ -175,6 +177,7 @@ impl Desktop {
         self.enabled = desk.enabled;
         self.board_enabled = desk.board;
         self.board_clock = desk.board_clock;
+        self.life_collapsed = desk.life_collapsed;
         self.double_click_hide = desk.double_click_hide;
         if !self.double_click_hide {
             self.last = None;
@@ -313,12 +316,15 @@ fn tile_start(sh: &Shared, name: &str) -> f32 {
 
 pub fn bounds(d: &Desktop, sh: &Shared, ctx: Ctx, i: usize, open: bool) -> Rect {
     if i == d.board() {
-        let (w, h) = (330.0_f32.min(ctx.w - 32.0), (if d.board_clock { 556.0_f32 } else { 462.0_f32 }).min(ctx.h - 120.0));
+        let w = 330.0_f32.min(ctx.w - 32.0);
+        // Anchor the header to its expanded position, including near the bottom edge.
+        let h = (if d.board_clock { 556.0_f32 } else { 462.0_f32 }).min(ctx.h - 120.0);
         let default = ((ctx.w - w - 26.0).clamp(0.0, (ctx.w - w).max(0.0)), ((ctx.h - h) / 2.0).clamp(24.0, (ctx.h - h - 24.0).max(24.0)));
         let (x, y) = d.pos.get(i).copied().flatten().map_or(default, |p| (p[0], p[1]));
         let x = x.clamp(0.0, (ctx.w - w).max(0.0));
         let y = y.clamp(0.0, (ctx.h - h).max(0.0));
-        return rect(x, y, w, h);
+        let compact = 82.0 + if d.board_clock { (h - 432.0).clamp(42.0, 112.0) } else { 0.0 };
+        return rect(x, y, w, if d.life_collapsed { compact.min(h) } else { h });
     }
     let name = d.names.get(i).map(String::as_str).unwrap_or("");
     let count = d.items.get(i).map_or(0, Vec::len) as f32;
