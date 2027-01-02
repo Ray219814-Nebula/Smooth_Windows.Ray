@@ -31,23 +31,31 @@ pub fn playing() -> bool {
 }
 
 pub fn original() -> Option<String> {
-    let selected = fs::read_to_string(util::data_dir().join("snow-scene.txt")).ok()?;
+    picture("snow-scene.txt")
+}
+
+pub fn winter() -> Option<String> {
+    picture("winter-armor.txt")
+}
+
+fn picture(file: &str) -> Option<String> {
+    let selected = fs::read_to_string(util::data_dir().join(file)).ok()?;
     let path = selected.trim();
     std::path::Path::new(path).is_file().then(|| path.to_owned())
 }
 
-fn scene() -> Option<String> {
+fn scene() -> Option<(String, bool)> {
     if !ENABLED.load(Ordering::Acquire) {
         return None;
     }
     let path = util::reg_text(HKEY_CURRENT_USER, r"Control Panel\Desktop", "WallPaper")?;
-    let selected = original()?;
-    if !path.eq_ignore_ascii_case(&selected) {
+    let armor = winter().is_some_and(|s| path.eq_ignore_ascii_case(&s));
+    if !armor && !original().is_some_and(|s| path.eq_ignore_ascii_case(&s)) {
         return None;
     }
     // A stale registry value must never let this opaque layer cover a different picture.
     match smooth_platform::wallpaper::current(0, 0) {
-        smooth_platform::wallpaper::Picture::File(f) if f.eq_ignore_ascii_case(&selected) => Some(path),
+        smooth_platform::wallpaper::Picture::File(f) if f.eq_ignore_ascii_case(&path) => Some((path, armor)),
         _ => None,
     }
 }
@@ -59,8 +67,8 @@ pub fn start(on: bool) {
             return;
         }
         loop {
-            if let Some(path) = scene() {
-                if let Err(e) = play(&path) {
+            if let Some((path, armor)) = scene() {
+                if let Err(e) = play(&path, armor) {
                     let _ = fs::write(util::data_dir().join("snow-error.log"), e.to_string());
                 }
             }
@@ -115,7 +123,7 @@ impl Drop for Layer {
     }
 }
 
-unsafe fn play(path: &str) -> Result<()> {
+unsafe fn play(path: &str, armor: bool) -> Result<()> {
     unsafe {
         let parent = FindWindowW(w!("Progman"), None)?;
         let icons = FindWindowExW(Some(parent), None, w!("SHELLDLL_DefView"), None)?;
@@ -180,7 +188,7 @@ unsafe fn play(path: &str) -> Result<()> {
         )?;
         let (mut vs, mut ps, mut buf) = (None, None, None);
         dev.CreateVertexShader(&compile(c"vs", c"vs_5_0")?, None, Some(&mut vs))?;
-        dev.CreatePixelShader(&compile(c"ps", c"ps_5_0")?, None, Some(&mut ps))?;
+        dev.CreatePixelShader(&compile(if armor { c"winter" } else { c"ps" }, c"ps_5_0")?, None, Some(&mut ps))?;
         dev.CreateBuffer(&D3D11_BUFFER_DESC { ByteWidth: 144, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() }, None, Some(&mut buf))?;
         ctx.VSSetShader(vs.as_ref(), None);
         ctx.PSSetShader(ps.as_ref(), None);
@@ -207,7 +215,7 @@ unsafe fn play(path: &str) -> Result<()> {
             if now >= check {
                 let mut size = RECT::default();
                 GetClientRect(parent, &mut size)?;
-                if size != bounds || scene().as_deref() != Some(path) || GetSystemMetrics(SM_CMONITORS) != 1 {
+                if size != bounds || !scene().is_some_and(|(file, kind)| file == path && kind == armor) || GetSystemMetrics(SM_CMONITORS) != 1 {
                     break;
                 }
                 let _ = GetSystemPowerStatus(&mut power);
@@ -244,7 +252,9 @@ unsafe fn play(path: &str) -> Result<()> {
             let interval = Duration::from_micros(if power.ACLineStatus == 1 { 33333 } else { 66667 });
             thread::sleep(interval.saturating_sub(now.elapsed()));
             let dt = now.elapsed().as_secs_f32().min(0.1);
-            hair.advance(time, dt);
+            if !armor {
+                hair.advance(time, dt);
+            }
             time += dt;
         }
         Ok(())
@@ -320,6 +330,15 @@ impl Curl {
             across += link * s;
             lift += link * (1.0 - c);
             pair.copy_from_slice(&[across, lift]);
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn snow_shaders_compile() {
+    unsafe {
+        for entry in [c"ps", c"winter"] {
+            assert!(!compile(entry, c"ps_5_0").unwrap().is_empty());
         }
     }
 }

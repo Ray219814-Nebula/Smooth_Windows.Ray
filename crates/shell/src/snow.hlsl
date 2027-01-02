@@ -175,3 +175,57 @@ float4 ps(float4 position:SV_Position):SV_Target {
     snow*=1-.93*mask(p,float2(327,192),float2(132,105));
     return float4(lerp(col,float3(.79,.9,1),saturate(snow*(1+cone*2))),1);
 }
+// Winter armor. Snow sweeps down and right along the streaks in the source.
+// Coordinates are in the uncropped 1440 x 810 illustration.
+float spindrift(float2 p, float z, float pitch, float wind, float soft) {
+    float2 grid=(p-z*float2(wind,53*t))/pitch+z*67.3;
+    float3 seed=hash(floor(grid));
+    float2 d=(frac(grid)-.24-.52*seed.xy)*pitch;
+    float phase=seed.z*19+t*(1.1+seed.x);
+    d+=pitch*float2(.09*sin(phase),.04*cos(phase*.76));
+    float2 axis=normalize(float2(.97+.31*sin(phase*.61),1));
+    d=float2(dot(d,axis),dot(d,axis.yx*float2(-1,1)));
+    d.x*=.41+.29*seed.y;
+    float radius=z*(.4+1.1*seed.z)*(.9+.24*cos(phase*2));
+    return (.33+.67*seed.z)*(1-smoothstep(max(0,radius-soft),radius+soft,length(d)));
+}
+
+float4 winter(float4 position:SV_Position):SV_Target {
+    float2 size=float2(1440,810);
+    float2 p=(position.xy-.5*viewport)/max(viewport.x/size.x,viewport.y/size.y)+size*.5;
+    float3 col=photo.SampleLevel(linearClamp,p/size,0).rgb;
+    float wind=61*t+14*sin(.87*t)+4*sin(1.97*t);
+    float gusts=.5+.32*sin(.87*t+1.57)+.18*sin(1.97*t+1.57);
+    float face=mask(p,float2(885,162),float2(155,161));
+    float trees=1-smoothstep(344,485,p.x);
+    float sky=1-smoothstep(85,158,p.y);
+    float distanceFade=max(trees,sky)*(1-face);
+    float shine=dot(col,float3(.25,.62,.13));
+    float bank=.5+.5*sin(.006*p.x-.004*p.y-.47*t+.8*sin(.23*t));
+    col*=1+(.14*bank-.07)*smoothstep(.12,.84,shine)*(1-face);
+    // A sliding reflection, restricted to the existing sunlit edge of the barrel.
+    float2 edge=float2(p.x,p.y-99-.223*p.x);
+    float sheen=bell(float2((p.x-226-184*sin(.62*t))/66,edge.y/9));
+    col+=float3(.14,.16,.19)*sheen*smoothstep(.24,.82,shine);
+    float2 lamp=p-float2(306,612);
+    col+=float3(.11,.14,.17)*bell(float2(lamp.x-26*sin(.75*t),lamp.y+.32*lamp.x)/float2(10,24))
+         *mask(lamp,0,float2(54,51))*(.45+.4*sin(.75*t));
+    // Wind lifts loose powder from the two snow-covered turret ridges.
+    if (p.y<208 && p.x>548) {
+        float powder=0;
+        [unroll] for(int i=0;i<12;i++){
+            float3 h=hash(float2(i,37));
+            float u=frac(t*(.33+.16*h.y)+h.x);
+            float x=i<6 ? 569+180*h.z : 1026+218*h.z;
+            float y=i<6 ? 193-.21*(x-569) : 98+.0012*(x-1130)*(x-1130);
+            float2 center=float2(x+u*(53+45*h.y),y-(14+22*h.x)*sin(2.3*u));
+            powder+=bell((p-center)/float2(9+26*u,2+8*u))*u*(1-u)*4;
+        }
+        col=lerp(col,float3(.84,.91,1),saturate(.14*powder*gusts)*(1-face));
+    }
+    float fine=.48*spindrift(p,.85,41,wind,.63)+.38*spindrift(p,1.46,74,wind,.98);
+    float nearSnow=.34*spindrift(p,2.75,147,wind,2.1)+.24*spindrift(p,5.1,259,wind,5.8);
+    float distant=.38*spindrift(p,.56,29,wind,.81)*distanceFade;
+    float alpha=(fine+nearSnow+distant)*(1-.94*face)*(.77+.36*gusts);
+    return float4(lerp(col,float3(.86,.93,1),saturate(alpha)),1);
+}

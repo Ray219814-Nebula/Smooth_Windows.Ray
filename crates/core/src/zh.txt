@@ -601,3 +601,5 @@ Check the device in Windows sound settings = 请在 Windows 声音设置中检�
 Turn on the headset or retry in Windows = 未连上，请检查耳机或在系统中重试
 Disconnection unconfirmed, refresh or retry in Windows = 未确认断开，请刷新或在系统中重试
 Device state changed, refresh and try again = 设备状态已变化，请刷新后重试
+Winter armor = 风雪装甲
+Plays on supported snow pictures with one display = 使用已适配的雪景壁纸时自动播放，仅限单屏

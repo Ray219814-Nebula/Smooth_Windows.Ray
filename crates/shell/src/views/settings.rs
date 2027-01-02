@@ -238,12 +238,19 @@ fn rows(l: &mut List, p: Page) {
             };
             l.button(tr("Desktop picture"), status, tr("Choose wallpaper"), Act::ChooseWallpaper);
             l.button(tr("Windows background"), tr("Fit, slideshow and multiple displays"), tr("Personalisation"), Act::Url("ms-settings:personalization-background".into()));
-            if let Some(path) = &st.snow_original {
-                let current = st.wallpaper_path.as_ref().is_some_and(|p| p.eq_ignore_ascii_case(path));
-                let hint = if current && st.snow_playing { tr("Playing on the original picture") } else { tr("Only on the original picture with one display") };
+            if st.snow_original.is_some() || st.winter_armor.is_some() {
+                let scenes = [(tr("Winter armor"), &st.winter_armor), (tr("Original snow picture"), &st.snow_original)];
+                let current = |path: &str| st.wallpaper_path.as_ref().is_some_and(|p| p.eq_ignore_ascii_case(path));
+                let active = scenes.iter().find(|(_, path)| path.as_deref().is_some_and(current));
+                let hint = match active {
+                    Some((name, _)) if st.snow_playing => *name,
+                    _ => tr("Plays on supported snow pictures with one display"),
+                };
                 l.toggle(tr("Snow animation"), hint, cfg.desk.snow, |c| c.desk.snow ^= true);
-                if !current {
-                    l.button(tr("Original snow picture"), "", tr("Restore"), Act::Wallpaper(path.clone()));
+                for (name, path) in scenes {
+                    if let Some(path) = path.as_ref().filter(|p| !current(p)) {
+                        l.button(name, "", tr("Restore"), Act::Wallpaper(path.clone()));
+                    }
                 }
             }
             l.section(tr("Glass"));
