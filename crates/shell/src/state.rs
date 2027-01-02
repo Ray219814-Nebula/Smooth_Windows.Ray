@@ -187,6 +187,7 @@ pub enum Act {
     /// Let everything that was hidden back into the collections.
     DeskUnhide,
     /// Add a collection that is filled by hand.
+    DeskExpand(usize),
     DeskGroupAdd,
     /// Remove a collection that the user made.
     DeskGroupRemove(usize),

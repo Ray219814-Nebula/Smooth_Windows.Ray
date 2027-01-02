@@ -270,6 +270,8 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Bar => {
             l.section(tr("Position"));
+            l.pick(tr("Visible apps"), tr("Extra apps stay in More apps"),
+                picks!(cfg.bar.app_limit, bar.app_limit; "3" => 3, "4" => 4, "6" => 6, "8" => 8, tr("Automatic") => 0));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
@@ -331,7 +333,16 @@ fn rows(l: &mut List, p: Page) {
         Page::Desk => {
             l.section(tr("Collections"));
             l.toggle(tr("Show collections on the desktop"), tr("Turn off to take them all off the desktop"), cfg.desk.enabled, |c| c.desk.enabled ^= true);
-            l.toggle(tr("Show the side board"), tr("Clock, weather, music and what is next"), cfg.desk.board, |c| c.desk.board ^= true);
+            l.toggle(tr("Expand on hover"), tr("When off, click the collection title to expand"), cfg.desk.expand_on_hover, |c| c.desk.expand_on_hover ^= true);
+            l.toggle(tr("Double-click to hide"), tr("Double-click empty desktop space again to restore"), cfg.desk.double_click_hide, |c| c.desk.double_click_hide ^= true);
+            l.section(tr("Life board"));
+            l.toggle(tr("Show the Life board"), tr("Focus blocks, checklists and chores"), cfg.desk.board, |c| c.desk.board ^= true);
+            l.toggle(tr("Board clock"), tr("Uses the clock format from General"), cfg.desk.board_clock, |c| c.desk.board_clock ^= true);
+            if cfg.desk.board_clock {
+                l.pick(tr("Clock width"), "", picks!(cfg.desk.clock_width, desk.clock_width; "55%" => 55, "70%" => 70, "85%" => 85));
+            }
+            l.toggle(tr("Life reminders"), tr("Desktop reminders work even when the board is hidden"), cfg.desk.life_reminders, |c| c.desk.life_reminders ^= true);
+            l.section(tr("Collection names and positions"));
             l.note(tr("Drag a collection by its title, or the side board by its top row. Their places are remembered."));
             for (i, g) in cfg.desk.groups.iter().enumerate() {
                 let title = tr("Collection {}").replace("{}", &(i + 1).to_string());

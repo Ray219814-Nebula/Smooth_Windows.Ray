@@ -20,12 +20,14 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&greeting(st), welcome, 15.0, 700, c.text);
     ui.text(&long_date(day), head, 12.0, 400, c.dim);
     ui.spot(head, tr("Add to today"), 10.0, Act::AgendaAdd).drag = Some(crate::desktop::DRAG.into());
-    let minutes = smooth_core::date::minutes(st.now);
-    let clock = format!("{:02}:{:02}", minutes / 60, minutes % 60);
-    let height = (a.h - 350.0).clamp(42.0, 94.0);
-    let time_area = a.cut_top(height);
-    let size = (time_area.w * 0.70 * 100.0 / ui.p.measure(&clock, 100.0, 600).max(1.0)).min(height / 1.15);
-    ui.center(&clock, time_area, size, 600, c.text);
+    if st.cfg.desk.board_clock {
+        let minutes = smooth_core::date::minutes(st.now);
+        let clock = if st.h24() { format!("{:02}:{:02}", minutes / 60, minutes % 60) } else { st.clock(minutes) };
+        let height = (a.h - 350.0).clamp(42.0, 112.0);
+        let time_area = a.cut_top(height);
+        let size = (time_area.w * f32::from(st.cfg.desk.clock_width) / ui.p.measure(&clock, 100.0, 600).max(1.0)).min(height / 1.15);
+        ui.center(&clock, time_area, size, 600, c.text);
+    }
     use crate::life::{snapshot, time};
     let v = snapshot();
     let now = smooth_platform::util::now() * 1000;

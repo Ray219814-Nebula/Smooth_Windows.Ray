@@ -179,3 +179,69 @@ fn expanded_spot(app: &App, index: usize) -> &crate::ui::Spot {
     let files = app.st.desktop.files();
     app.screens[0].spot(Slot::Desk(files), Place::Body(index)).unwrap().0
 }
+#[test]
+#[ignore = "requires a Windows desktop and a disposable SMOOTH_HOME"]
+fn settings_roundtrip() -> Result<()> {
+    assert!(std::env::var_os("SMOOTH_HOME").is_some() && file("settings-test.flag").exists());
+    unsafe { RoInitialize(RO_INIT_SINGLETHREADED)? };
+    let _queue = unsafe {
+        CreateDispatcherQueueController(DispatcherQueueOptions {
+            dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA
+        })?
+    };
+    unsafe { windows::Win32::System::Ole::OleInitialize(None)? };
+    let mut a = App::new(Run { trial: true, hands_off: true, screens: 1 })?;
+    a.tick(Tick::Desktop);
+    a.settle();
+    let board = a.st.desktop.board();
+    let find = |a: &App, test: fn(&Act) -> bool| {
+        let (i, slot) = a.front().unwrap();
+        let page = &a.screens[i].surface(slot).unwrap().page;
+        page.order().iter().filter_map(|&pos| page.spot(pos)).any(|spot| test(&spot.act))
+    };
+    a.open(What::Settings(Page::Look), None, None);
+    a.settle();
+    assert!(find(&a, |act| matches!(act, Act::ChooseWallpaper)));
+    a.open(What::Widget(Island::Wallpaper), None, None);
+    a.settle();
+    assert!(find(&a, |act| matches!(act, Act::ChooseWallpaper)));
+    a.close(false);
+    for (collections, life) in [(false, true), (true, true), (true, false), (false, false), (false, true)] {
+        a.set(|c| {
+            c.desk.enabled = collections;
+            c.desk.board = life;
+        });
+        a.settle();
+        assert_eq!(a.screens[0].surface(Slot::Desk(0)).is_some(), collections);
+        assert_eq!(a.screens[0].surface(Slot::Desk(board)).is_some(), life);
+    }
+    let full = a.screens[0].surface(Slot::Desk(board)).unwrap().rect.h;
+    a.st.desktop.hidden = true;
+    a.set(|c| {
+        c.desk.board_clock = false;
+        c.desk.double_click_hide = false;
+        c.desk.expand_on_hover = false;
+        c.desk.life_reminders = false;
+        c.desk.snow = false;
+        c.bar.app_limit = 6;
+    });
+    a.settle();
+    assert!(!a.st.desktop.hidden);
+    assert!(a.screens[0].surface(Slot::Desk(board)).unwrap().rect.h < full);
+    a.set(|c| c.desk.enabled = true);
+    a.settle();
+    let files = a.st.desktop.files();
+    let header = a.screens[0].surface(Slot::Desk(files)).unwrap().page.out.spots[0].act.clone();
+    assert!(matches!(header, Act::DeskExpand(i) if i == files));
+    a.act(header, a.keyboard());
+    a.settle();
+    assert_eq!(a.st.desktop.expanded, Some(files));
+    a.save();
+    assert_eq!(Config::load(&file("config.toml")), a.st.cfg);
+    a.message(Msg::WallpaperSet(Err("invalid image".into())));
+    assert!(a.st.wallpaper_status.contains("invalid image") && !a.st.wallpaper_busy);
+    a.message(Msg::WallpaperSet(Ok(None)));
+    assert!(!a.st.wallpaper_busy);
+    a.leave();
+    Ok(())
+}

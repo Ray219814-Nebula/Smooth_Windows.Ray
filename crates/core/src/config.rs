@@ -178,8 +178,13 @@ pub struct Desk {
     pub hidden: Vec<String>,
     /// Whether the collections are shown on the desktop at all.
     pub enabled: bool,
-    /// The clock, weather, music and next-event board on the right of the desktop.
+    pub expand_on_hover: bool,
+    pub double_click_hide: bool,
+    /// The Life board can stay visible when the collections are off.
     pub board: bool,
+    pub board_clock: bool,
+    pub clock_width: u8,
+    pub life_reminders: bool,
     /// Only animate the picture named in the optional snow-scene.txt.
     pub snow: bool,
     /// Where the board was put by hand: the top-left corner, in interface units.
@@ -193,7 +198,12 @@ impl Default for Desk {
             pins: vec![],
             hidden: vec![],
             enabled: true,
+            expand_on_hover: true,
+            double_click_hide: true,
             board: false,
+            board_clock: true,
+            clock_width: 70,
+            life_reminders: true,
             snow: true,
             board_pos: None,
         }
@@ -266,6 +276,8 @@ pub struct Bar {
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
+    /// Zero lets the bar use all available space.
+    pub app_limit: usize,
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
@@ -419,6 +431,7 @@ impl Default for Bar {
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
+            app_limit: 4,
             magnify: true,
             middle_click_closes: false,
             labels: true,
@@ -525,6 +538,15 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
+        if !matches!(self.bar.app_limit, 0 | 3 | 4 | 6 | 8) {
+            self.bar.app_limit = 4;
+        }
+        if !matches!(self.desk.clock_width, 55 | 70 | 85) {
+            self.desk.clock_width = 70;
+        }
+        if self.desk.board_pos.is_some_and(|p| !p[0].is_finite() || !p[1].is_finite()) {
+            self.desk.board_pos = None;
+        }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         // The five built-in collections are always there; any more come after them.
@@ -577,6 +599,24 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_controls_keep_old_defaults_and_round_trip() {
+        let mut c = Config::parse("[desk]\nboard = true\n[bar]\nlabels = false");
+        assert!(c.desk.board && c.desk.board_clock && c.desk.snow && c.desk.life_reminders);
+        assert!(c.desk.expand_on_hover && c.desk.double_click_hide && !c.bar.labels);
+        assert_eq!((c.desk.clock_width, c.bar.app_limit), (70, 4));
+        c.desk.snow = false;
+        c.desk.enabled = false;
+        c.desk.board_clock = false;
+        c.desk.life_reminders = false;
+        c.desk.expand_on_hover = false;
+        c.desk.double_click_hide = false;
+        c.desk.clock_width = 85;
+        c.bar.app_limit = 0;
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        let bad = Config::parse("[desk]\nboard_pos = [nan, 5.0]\nclock_width = 1\n[bar]\napp_limit = 31");
+        assert_eq!((bad.desk.board_pos, bad.desk.clock_width, bad.bar.app_limit), (None, 70, 4));
+    }
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");

@@ -470,8 +470,7 @@ impl App {
             _ => None,
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
-        let board = self.st.desktop.visible && self.st.cfg.desk.board;
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured) || board;
+        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -527,7 +526,7 @@ impl App {
                     self.dirty |= topic::WALL;
                 }
                 if crate::life::refresh() { self.dirty |= topic::AGENDA; }
-                if let Some(title) = crate::life::due_notice() {
+                if let Some(title) = self.st.cfg.desk.life_reminders.then(crate::life::due_notice).flatten() {
                     self.dirty |= topic::AGENDA;
                     self.toast(notify::Note { id: 0, app: "Life".into(), aumid: "Smooth.Life".into(),
                         title, body: "到时间了，可在生活面板完成或延后".into(), at: util::now(), face: None, link: None });
@@ -2088,9 +2087,8 @@ impl App {
         let u = std::mem::take(&mut self.unsaved);
         let st = &self.st;
         let mut ok = true;
-        if u.config {
-            ok &= st.cfg.save(&file("config.toml")).is_ok();
-        }
+        let config_failed = u.config && st.cfg.save(&file("config.toml")).is_err();
+        ok &= !config_failed;
         if u.todos {
             ok &= store::save(&file("todos.json"), &st.todos).is_ok();
         }
@@ -2105,6 +2103,9 @@ impl App {
         }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
+            if config_failed {
+                self.say(tr("Settings not saved"), tr("Smooth will retry in 30 seconds"));
+            }
             self.unsaved = u;
             self.later(Tick::Save, 30_000);
         }

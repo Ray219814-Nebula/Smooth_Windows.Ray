@@ -27,10 +27,11 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
         // Leave the remaining tasks accessible through the existing overflow panel.
-        ctx.apps = fit_apps(n, bar::SLOT, least, room).min(4);
+        let limit = if st.cfg.bar.app_limit == 0 { n } else { st.cfg.bar.app_limit };
+        ctx.apps = fit_apps(n, bar::SLOT, least, room).min(limit);
         // A little room for the account island: give up one app slot before dropping GitHub.
         let floor = if items.iter().any(|i| i.kind == Island::Github) { 3 } else { 4 };
-        if ctx.apps >= n.min(floor) && room >= least {
+        if ctx.apps >= n.min(floor).min(limit) && room >= least {
             break;
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
@@ -187,6 +188,19 @@ mod tests {
             assert_eq!((r.w, r.h), size);
             assert_eq!(r.cx(), button.cx());
             assert_eq!(r.bottom(), ctx.h - MARGIN - bar::PILL_H - 10.0);
+        }
+    }
+    #[test]
+    fn dock_limits_leave_widgets_alone_on_a_wide_screen() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(2560.0, 1080.0);
+        st.cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps, Island::Wallpaper];
+        st.tasks = (0..10).map(|i| smooth_core::tasks::Task { id: i.to_string(), windows: vec![], pinned: true }).collect();
+        for limit in [3, 4, 6, 8, 0] {
+            st.cfg.bar.app_limit = limit;
+            let shown = islands(&st, &sh, &mut ctx, None);
+            assert_eq!(ctx.apps, if limit == 0 { 10 } else { limit });
+            assert!(shown.iter().any(|s| s.0 == Island::Wallpaper));
         }
     }
     #[test]

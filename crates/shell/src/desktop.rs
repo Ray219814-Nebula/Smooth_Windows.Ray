@@ -30,6 +30,9 @@ pub struct Desktop {
     pub pos: Vec<Option<[f32; 2]>>,
     /// Whether the collections are shown on the desktop.
     pub enabled: bool,
+    board_enabled: bool,
+    double_click_hide: bool,
+    board_clock: bool,
     /// Where things were put by hand: a file path or an app id, and its group.
     pub pins: Vec<DeskPin>,
     /// Keys taken out of the collections for good.
@@ -52,6 +55,9 @@ impl Default for Desktop {
             pos: vec![None; n + 1],
             names,
             enabled: true,
+            board_enabled: false,
+            double_click_hide: true,
+            board_clock: true,
             pins: vec![],
             excluded: vec![],
             visible: false,
@@ -167,6 +173,16 @@ impl Desktop {
         self.pins = desk.pins.clone();
         self.excluded = desk.hidden.clone();
         self.enabled = desk.enabled;
+        self.board_enabled = desk.board;
+        self.board_clock = desk.board_clock;
+        self.double_click_hide = desk.double_click_hide;
+        if !self.double_click_hide {
+            self.last = None;
+            self.hidden = false;
+        }
+        if !desk.enabled || !desk.expand_on_hover {
+            self.expanded = None;
+        }
         if self.items.len() != self.names.len() {
             self.items = vec![Vec::new(); self.names.len()];
         }
@@ -238,6 +254,9 @@ impl Desktop {
     }
 
     pub fn press(&mut self, now: Instant, x: i32, y: i32) -> bool {
+        if !self.double_click_hide {
+            return false;
+        }
         let point = POINT { x, y };
         let window = unsafe { WindowFromPoint(point) };
         let target = class(window);
@@ -248,13 +267,17 @@ impl Desktop {
         } else {
             self.last = None;
         }
-        was_hidden != self.hidden && self.visibility(true, now)
+        if was_hidden == self.hidden {
+            return false;
+        }
+        self.visibility(true, now);
+        true
     }
 
     pub(crate) fn visibility(&mut self, desktop: bool, now: Instant) -> bool {
-        let visible = desktop && !self.hidden && self.enabled;
+        let visible = desktop && !self.hidden && (self.enabled || self.board_enabled);
         let mut changed = self.visible != visible;
-        if visible && (changed || self.checked.is_none_or(|t| t.elapsed().as_secs() >= 3)) {
+        if visible && self.enabled && (changed || self.checked.is_none_or(|t| t.elapsed().as_secs() >= 3)) {
             changed |= self.scan();
             self.checked = Some(now);
         }
@@ -290,7 +313,7 @@ fn tile_start(sh: &Shared, name: &str) -> f32 {
 
 pub fn bounds(d: &Desktop, sh: &Shared, ctx: Ctx, i: usize, open: bool) -> Rect {
     if i == d.board() {
-        let (w, h) = (330.0_f32.min(ctx.w - 32.0), 556.0_f32.min(ctx.h - 120.0));
+        let (w, h) = (330.0_f32.min(ctx.w - 32.0), (if d.board_clock { 556.0_f32 } else { 462.0_f32 }).min(ctx.h - 120.0));
         let default = ((ctx.w - w - 26.0).clamp(0.0, (ctx.w - w).max(0.0)), ((ctx.h - h) / 2.0).clamp(24.0, (ctx.h - h - 24.0).max(24.0)));
         let (x, y) = d.pos.get(i).copied().flatten().map_or(default, |p| (p[0], p[1]));
         let x = x.clamp(0.0, (ctx.w - w).max(0.0));
@@ -334,10 +357,11 @@ pub fn draw(ui: &mut Ui, i: usize, open: bool) {
     let c = ui.c;
     let files = ui.st.desktop.files();
     let hidden = !ui.st.desktop.excluded.is_empty();
+    let expand = if ui.st.cfg.desk.expand_on_hover { Act::None } else { Act::DeskExpand(i) };
     let group_name = ui.st.desktop.names.get(i).cloned().unwrap_or_default();
     if i == files {
         {
-            let spot = ui.spot(rect(0., 0., area.w, FILE_HEADER), &group_name, 12., Act::None);
+            let spot = ui.spot(rect(0., 0., area.w, FILE_HEADER), &group_name, 12., expand);
             spot.drag = Some(DRAG.into());
             if hidden {
                 spot.alt = Act::Open(What::Menu(Menu::DeskGroup(i)));
@@ -368,7 +392,7 @@ pub fn draw(ui: &mut Ui, i: usize, open: bool) {
     let lw = label_width(ui.p.shared(), &group_name);
     let start = tile_start(ui.p.shared(), &group_name);
     {
-        let spot = ui.spot(rect(16., 0., lw, area.h), &group_name, 12., Act::None);
+        let spot = ui.spot(rect(16., 0., lw, area.h), &group_name, 12., expand);
         spot.drag = Some(DRAG.into());
         // App groups offer adding apps; any group offers bringing hidden things back.
         if i < files || hidden {

@@ -35,6 +35,12 @@ impl App {
                 crate::life::act(op, &id, n);
                 self.dirty |= topic::AGENDA;
             }
+            Act::DeskExpand(i) => {
+                if !self.st.cfg.desk.expand_on_hover && i < self.st.desktop.names.len() {
+                    self.st.desktop.expanded = (self.st.desktop.expanded != Some(i)).then_some(i);
+                    self.dirty |= topic::VIEW;
+                }
+            }
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.

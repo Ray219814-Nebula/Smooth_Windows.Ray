@@ -374,11 +374,19 @@ impl Overlay {
         let size = (self.m.w as f32, self.m.h as f32);
         if let Some(layer) = self.desktop_layer.as_ref().filter(|_| st.desktop.visible && !self.kept_off) {
             let count = st.desktop.board() + usize::from(st.cfg.desk.board);
-            for i in 0..count {
+            let first = if st.cfg.desk.enabled { 0 } else { st.desktop.board() };
+            // In board-only mode its logical index stays after the file collection.
+            if self.desk.first().is_some_and(|s| !matches!(s.what, What::Desk(i, _) if i == first)) {
+                for s in self.desk.drain(..) {
+                    s.glass.pop_out(motion.popover())?;
+                    self.leaving.push((s, None));
+                }
+            }
+            for i in first..count {
                 let open = st.desktop.expanded == Some(i);
                 let r = crate::desktop::bounds(&st.desktop, &sh, self.ctx, i, open);
                 let what = What::Desk(i, open);
-                if let Some(surface) = self.desk.get_mut(i) {
+                if let Some(surface) = self.desk.get_mut(i - first) {
                     let spring = if open { motion.panel() } else { motion.retreat() };
                     surface.update(&cx, &what, r, dirty, spring)?;
                 } else {
@@ -395,7 +403,7 @@ impl Overlay {
                     self.desk.push(surface);
                 }
             }
-            while self.desk.len() > count {
+            while self.desk.len() > count - first {
                 let s = self.desk.pop().unwrap();
                 s.glass.pop_out(motion.popover())?;
                 self.leaving.push((s, None));
@@ -676,7 +684,7 @@ impl Overlay {
     }
     pub fn surface(&self, s: Slot) -> Option<&Surface> {
         match s {
-            Slot::Desk(i) => self.desk.get(i),
+            Slot::Desk(i) => self.desk.iter().find(|s| matches!(s.what, What::Desk(k, _) if k == i)),
             Slot::Menu => self.menu.as_ref(),
             Slot::Sheet => self.sheet.as_ref(),
             Slot::Pop => self.pop.as_ref(),
@@ -687,7 +695,7 @@ impl Overlay {
     pub fn with<R>(&mut self, st: &State, motion: Motion, s: Slot, f: impl FnOnce(&Cx, &mut Surface) -> R) -> Option<R> {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let surface = match s {
-            Slot::Desk(i) => self.desk.get_mut(i),
+            Slot::Desk(i) => self.desk.iter_mut().find(|s| matches!(s.what, What::Desk(k, _) if k == i)),
             Slot::Menu => self.menu.as_mut(),
             Slot::Sheet => self.sheet.as_mut(),
             Slot::Pop => self.pop.as_mut(),
@@ -701,7 +709,10 @@ impl Overlay {
         // An open panel covers its neighbours.
         let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
         slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
-        slots.extend((0..self.desk.len()).map(Slot::Desk));
+        slots.extend(self.desk.iter().filter_map(|s| match s.what {
+            What::Desk(i, _) => Some(Slot::Desk(i)),
+            _ => None,
+        }));
         slots.into_iter().find_map(|s| {
             let f = self.surface(s)?;
             let below = || matches!(f.what, What::Island(_)).then(|| self.to_the_edge(st, f.rect)).filter(|e| e.contains(x, y)).map(|_| (x - f.rect.x, f.rect.h / 2.0));
