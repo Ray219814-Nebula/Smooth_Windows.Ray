@@ -170,7 +170,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
         Some(d) => &d.name,
         None => tr("On"),
     };
-    wide(ui, row[1], g::BLUETOOTH, "Bluetooth", sub, bt, Act::Bluetooth(!bt), n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))));
+    wide(ui, row[1], g::BLUETOOTH, tr("Bluetooth"), sub, bt, Act::Bluetooth(!bt), n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))));
     a.cut_top(8.0);
     let row = a.cut_top(62.0).columns(2, 8.0);
     let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
@@ -293,16 +293,21 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
 fn bluetooth(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.bluetooth.unwrap_or(false);
-    head(ui, &mut a, "Bluetooth", st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))));
-    let foot = a.cut_bottom(36.0);
-    ui.button(foot, Some(g::ADD), tr("Devices"), Kind::Normal, Act::Url("ms-settings:bluetooth".into()));
+    head(ui, &mut a, tr("Bluetooth"), st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))));
+    let mut foot = a.cut_bottom(36.0);
+    ui.button(foot.cut_left(86.0), None, tr("Refresh"), Kind::Normal, Act::RefreshBt);
+    foot.cut_left(8.0);
+    ui.button(foot, Some(g::ADD), tr("Pair or manage devices"), Kind::Normal, Act::Url("ms-settings:bluetooth".into()));
+    if let Some(error) = &st.net.bt_error {
+        ui.text(error, a.cut_bottom(30.0), 12.0, 500, ui.c.bad);
+    }
     a.cut_bottom(10.0);
     if !on {
         ui.empty(a, g::BLUETOOTH, tr("Bluetooth is off"), "");
     } else if st.net.devices.is_empty() {
         ui.empty(a, g::BLUETOOTH, tr("No paired devices"), "");
     } else {
-        ui.out.body = Some((a, st.net.devices.len() as f32 * 48.0));
+        ui.out.body = Some((a, st.net.devices.len() as f32 * 56.0));
     }
 }
 
@@ -403,19 +408,32 @@ pub fn body(ui: &mut Ui, q: Quick) {
         }
         Quick::Bluetooth => {
             for d in &st.net.devices {
-                let mut r = a.cut_top(48.0).inset(12.0, 2.0);
-                ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
-                r.cut_left(12.0);
-                if d.connected {
-                    let action = r.cut_right(84.0).inset(0.0, 6.0);
-                    ui.button(action, None, "断开连接", Kind::Normal, Act::DisconnectBt(d.id.clone()));
-                    r.cut_right(8.0);
+                let mut r = a.cut_top(56.0).inset(6.0, 6.0);
+                let pending = st.net.bt_pending.as_ref().filter(|(id, _)| id == &d.id);
+                let current = d.output.as_ref().is_some_and(|id| *id == st.sound.device);
+                let icon = if d.audio { g::HEADPHONES } else { g::BLUETOOTH };
+                ui.p.icon(icon, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
+                r.cut_left(10.0);
+                if st.net.bt_pending.is_none() && (d.connected || d.audio) {
+                    let action = r.cut_right(78.0).inset(0.0, 6.0);
+                    let label = if d.connected { tr("Disconnect") } else { tr("Connect") };
+                    ui.button(action, None, label, Kind::Normal, Act::BluetoothLink(d.id.clone(), !d.connected));
+                    r.cut_right(6.0);
+                    if let Some(id) = d.output.as_ref().filter(|_| !current) {
+                        ui.button(r.cut_right(80.0).inset(0.0, 6.0), None, tr("Use audio"), Kind::Normal, Act::Output(id.clone()));
+                        r.cut_right(6.0);
+                    }
                 }
-                if let Some(b) = d.battery {
-                    ui.right(&format!("{b}%"), r.cut_right(44.0), 12.5, 600, c.dim);
-                }
-                ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
-                ui.text(if d.connected { tr("Connected") } else { tr("Paired") }, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
+                let label = match pending {
+                    Some((_, true)) => tr("Connecting…"),
+                    Some((_, false)) => tr("Disconnecting…"),
+                    None if current => tr("Current output"),
+                    None if d.connected => tr("Connected"),
+                    _ => tr("Paired"),
+                };
+                let sub = d.battery.map_or_else(|| label.to_string(), |b| format!("{label} · {b}%"));
+                ui.text(&d.name, rect(r.x, r.y + 3.0, r.w, 20.0), 13.0, 600, c.text);
+                ui.text(&sub, rect(r.x, r.y + 24.0, r.w, 16.0), 11.5, 400, if current { c.accent } else { c.dim });
             }
         }
         Quick::Sound => {

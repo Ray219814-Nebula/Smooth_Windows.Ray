@@ -269,7 +269,7 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Bar => {
-            l.section(tr("Position"));
+            l.section(tr("Bar layout"));
             l.pick(tr("Visible apps"), tr("Extra apps stay in More apps"),
                 picks!(cfg.bar.app_limit, bar.app_limit; "3" => 3, "4" => 4, "6" => 6, "8" => 8, tr("Automatic") => 0));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));

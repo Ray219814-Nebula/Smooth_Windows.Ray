@@ -79,9 +79,11 @@ impl IMMNotificationClient_Impl for Listener_Impl {
         Ok(())
     }
     fn OnDeviceAdded(&self, _: &PCWSTR) -> Result<()> {
+        let _ = self.0.send(Cmd::Refresh);
         Ok(())
     }
     fn OnDeviceRemoved(&self, _: &PCWSTR) -> Result<()> {
+        let _ = self.0.send(Cmd::Refresh);
         Ok(())
     }
     fn OnDefaultDeviceChanged(&self, _: EDataFlow, _: ERole, _: &PCWSTR) -> Result<()> {
@@ -108,6 +110,86 @@ fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
             out.push(Device { id: take(d.GetId()?), name: p.GetValue(&key)?.to_string(), headphones: matches!(form as i32, 3 | 5) });
         }
         Ok(out)
+    }
+}
+
+/// Render endpoints include unplugged paired headsets. Keep Windows container
+/// IDs rather than matching the user-visible names of different devices.
+#[derive(Debug)]
+pub(crate) struct Route {
+    pub container: GUID,
+    pub id: String,
+    pub active: bool,
+    pub hands_free: bool,
+}
+
+fn container(d: &IMMDevice) -> Result<GUID> {
+    use windows::Win32::Devices::Properties::DEVPKEY_Device_ContainerId as KEY;
+    let key = PROPERTYKEY { fmtid: KEY.fmtid, pid: KEY.pid };
+    let v = unsafe { d.OpenPropertyStore(STGM_READ)?.GetValue(&key)? };
+    let s = v.to_string();
+    let s = s.trim_matches(['{', '}']);
+    if s.len() != 36 || !s.is_ascii() {
+        return Err(Error::from(windows::Win32::Foundation::E_INVALIDARG));
+    }
+    let guid = GUID::try_from(s)?;
+    if guid == GUID::zeroed() {
+        return Err(Error::from(windows::Win32::Foundation::E_INVALIDARG));
+    }
+    Ok(guid)
+}
+
+pub(crate) fn routes() -> Result<Vec<Route>> {
+    unsafe {
+        let e = enumerator()?;
+        let endpoints = e.EnumAudioEndpoints(eRender, DEVICE_STATE(DEVICE_STATEMASK_ALL))?;
+        let mut out = vec![];
+        for i in 0..endpoints.GetCount()? {
+            let Ok(d) = endpoints.Item(i) else { continue };
+            let Ok(container) = container(&d) else { continue };
+            let Ok(id) = d.GetId().map(take) else { continue };
+            let key = PROPERTYKEY { fmtid: DEVPKEY_Device_FriendlyName.fmtid, pid: DEVPKEY_Device_FriendlyName.pid };
+            let name = d.OpenPropertyStore(STGM_READ).and_then(|p| p.GetValue(&key)).map(|v| v.to_string()).unwrap_or_default();
+            let active = d.GetState().is_ok_and(|s| s == DEVICE_STATE_ACTIVE);
+            out.push(Route { container, id, active, hands_free: name.to_lowercase().contains("hands-free") });
+        }
+        out.sort_by_key(|r| (!r.active, r.hands_free));
+        Ok(out)
+    }
+}
+
+fn filter(e: &IMMDeviceEnumerator, endpoint: &IMMDevice) -> Result<windows::Win32::Media::KernelStreaming::IKsControl> {
+    unsafe {
+        let topology: IDeviceTopology = endpoint.Activate(CLSCTX_ALL, None)?;
+        let id = take(topology.GetConnector(0)?.GetDeviceIdConnectedTo()?);
+        e.GetDevice(&HSTRING::from(id))?.Activate(CLSCTX_ALL, None)
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn check_filter(route: &Route) -> Result<()> {
+    unsafe {
+        let e = enumerator()?;
+        let endpoint = e.GetDevice(&HSTRING::from(&route.id))?;
+        filter(&e, &endpoint).map(|_| ())
+    }
+}
+
+/// The driver only acknowledges the request. The caller must check the actual endpoint state.
+pub(crate) fn bluetooth_request(route: &Route, connect: bool) -> Result<()> {
+    use windows::Win32::Media::KernelStreaming::*;
+    unsafe {
+        let e = enumerator()?;
+        let endpoint = e.GetDevice(&HSTRING::from(&route.id))?;
+        if container(&endpoint)? != route.container {
+            return Err(Error::from(windows::Win32::Foundation::E_INVALIDARG));
+        }
+        let control = filter(&e, &endpoint)?;
+        let op = if connect { KSPROPERTY_ONESHOT_RECONNECT } else { KSPROPERTY_ONESHOT_DISCONNECT };
+        let mut property = KSIDENTIFIER::default();
+        property.Anonymous.Anonymous = KSIDENTIFIER_0_0 { Set: KSPROPSETID_BtAudio, Id: op.0 as u32, Flags: KSPROPERTY_TYPE_GET };
+        let mut returned = 0;
+        control.KsProperty(&property, std::mem::size_of_val(&property) as u32, std::ptr::null_mut(), 0, &mut returned)
     }
 }
 
@@ -214,6 +296,9 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                             let _ = p.SetDefaultEndpoint(PCWSTR(id.as_ptr()), role).ok();
                         }
                     }
+                    // Re-read the actual default even on drivers that omit notifications.
+                    next = Cmd::Refresh;
+                    continue;
                 }
                 Cmd::Watch(w) => watch = *w,
                 _ => {}

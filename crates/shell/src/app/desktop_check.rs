@@ -206,6 +206,23 @@ fn settings_roundtrip() -> Result<()> {
     a.settle();
     assert!(find(&a, |act| matches!(act, Act::ChooseWallpaper)));
     a.close(false);
+    a.st.net.bluetooth = Some(true);
+    a.st.net.devices = vec![
+        net::Bluetooth { id: "one".into(), name: "Headset".into(), audio: true, connected: true, output: Some("speaker".into()), ..Default::default() },
+        net::Bluetooth { id: "two".into(), name: "Headset".into(), audio: true, ..Default::default() },
+        net::Bluetooth { id: "three".into(), name: "Keyboard".into(), ..Default::default() },
+    ];
+    a.open(What::Quick(Quick::Bluetooth), None, None);
+    a.settle();
+    assert!(find(&a, |act| matches!(act, Act::BluetoothLink(id, false) if id == "one")));
+    assert!(find(&a, |act| matches!(act, Act::BluetoothLink(id, true) if id == "two")));
+    assert!(!find(&a, |act| matches!(act, Act::BluetoothLink(id, _) if id == "three")));
+    assert!(find(&a, |act| matches!(act, Act::Output(id) if id == "speaker")));
+    a.st.net.bt_pending = Some(("two".into(), true));
+    a.dirty |= topic::NET;
+    a.settle();
+    assert!(!find(&a, |act| matches!(act, Act::BluetoothLink(..))));
+    a.close(false);
     for (collections, life) in [(false, true), (true, true), (true, false), (false, false), (false, true)] {
         a.set(|c| {
             c.desk.enabled = collections;

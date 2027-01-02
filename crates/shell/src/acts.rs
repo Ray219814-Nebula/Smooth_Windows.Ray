@@ -306,9 +306,16 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::WifiPower(on));
                 self.dirty |= topic::NET;
             }
-            Act::DisconnectBt(id) => { let _ = self.to.net.send(net::Cmd::DisconnectBt(id)); }
+            Act::BluetoothLink(id, connect) => {
+                if self.st.net.bt_pending.is_none() && self.to.net.send(net::Cmd::BluetoothLink(id, connect)).is_err() {
+                    self.say("Bluetooth", tr("Not available"));
+                }
+            }
+            Act::RefreshBt => {
+                let _ = self.to.net.send(net::Cmd::ResetBt);
+                let _ = self.to.audio.send(audio::Cmd::Refresh);
+            }
             Act::Bluetooth(on) => {
-                self.st.net.bluetooth = Some(on);
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));
                 self.dirty |= topic::NET;
             }
@@ -327,8 +334,9 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::Disconnect);
             }
             Act::Output(id) => {
-                self.st.sound.device.clone_from(&id);
+                self.requested_output = Some(id.clone());
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
+                self.later(Tick::VerifyOutput, 2000);
                 self.dirty |= topic::SOUND;
             }
             Act::Mixer => {

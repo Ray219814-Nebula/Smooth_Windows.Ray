@@ -67,6 +67,7 @@ pub enum Tick {
     Files,
     Towns,
     Rescan,
+    VerifyOutput,
     Weather,
     Calendars,
     Github,
@@ -160,6 +161,7 @@ pub struct App {
     pub unsaved: Unsaved,
     lister: wins::Lister,
     walls: HashMap<isize, Rc<Bitmap>>,
+    pub requested_output: Option<String>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
@@ -278,6 +280,7 @@ impl App {
             unsaved: Unsaved::default(),
             lister: wins::Lister::default(),
             walls: HashMap::new(),
+            requested_output: None,
             used_up: HashMap::new(),
             agents_at: None,
             hover: None,
@@ -631,10 +634,22 @@ impl App {
                     jobs::towns(&self.link, &q);
                 }
             }
+            Tick::VerifyOutput => {
+                if self.requested_output.take().is_some_and(|id| id != self.st.sound.device) {
+                    self.say(tr("Could not switch audio output"), tr("Check the device in Windows sound settings"));
+                }
+            }
             Tick::Rescan => {
-                if matches!(self.panel(), Some(What::Quick(Quick::Wifi | Quick::Bluetooth))) {
-                    let _ = self.to.net.send(net::Cmd::Scan);
-                    self.after(Tick::Rescan, 10_000);
+                match self.panel() {
+                    Some(What::Quick(Quick::Wifi)) => {
+                        let _ = self.to.net.send(net::Cmd::Scan);
+                        self.after(Tick::Rescan, 10_000);
+                    }
+                    Some(What::Quick(Quick::Bluetooth)) => {
+                        let _ = self.to.net.send(net::Cmd::ScanBt);
+                        self.after(Tick::Rescan, 4000);
+                    }
+                    _ => {}
                 }
             }
             Tick::Weather => {
@@ -918,6 +933,9 @@ impl App {
             }
             Msg::Net(n) => {
                 if st.net != n {
+                    if st.net.devices != n.devices {
+                        let _ = self.to.audio.send(audio::Cmd::Refresh);
+                    }
                     st.net = n;
                     self.dirty |= topic::NET;
                 }
@@ -1632,7 +1650,7 @@ impl App {
                         self.after(Tick::Rescan, 0);
                     }
                     Quick::Main => {
-                        let _ = self.to.net.send(net::Cmd::Refresh);
+                        let _ = self.to.net.send(net::Cmd::ScanBt);
                     }
                     _ => {}
                 }

@@ -1,5 +1,6 @@
 //! Connection, Wi-Fi networks, Bluetooth.
 use crate::Post;
+use smooth_core::i18n::tr;
 use std::sync::mpsc::{channel, Sender};
 use std::time::Duration;
 use windows::core::*;
@@ -27,6 +28,9 @@ pub struct Bluetooth {
     pub name: String,
     pub connected: bool,
     pub battery: Option<u8>,
+    pub container: Option<GUID>,
+    pub audio: bool,
+    pub output: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Net {
@@ -45,15 +49,21 @@ pub struct Net {
     /// The network that could not be joined last time.
     pub failed: Option<String>,
     pub devices: Vec<Bluetooth>,
+    pub bt_pending: Option<(String, bool)>,
+    pub bt_error: Option<String>,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
     Refresh,
-    /// Look around for networks and devices.
+    /// Look around for wireless networks.
     Scan,
     WifiPower(bool),
     BluetoothPower(bool),
-    DisconnectBt(String),
+    ScanBt,
+    /// Explicit refresh clears a previous link failure.
+    ResetBt,
+    BluetoothLink(String, bool),
+    LinkFinished(u64, bool),
     Connect(String, Option<String>),
     /// See whether joining this network has worked; so many looks are left.
     Check(String, u8),
@@ -227,24 +237,36 @@ fn disconnect_bt(id: &str) -> Result<bool> {
     }
 }
 fn paired() -> Vec<Bluetooth> {
+    const CONTAINER: &HSTRING = h!("System.Devices.Aep.ContainerId");
     const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
     const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
     let ask = |selector: Result<HSTRING>| -> Result<Vec<Bluetooth>> {
-        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone()].into();
+        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone(), CONTAINER.clone()].into();
         let all = DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&selector?, &props)?.join()?;
         Ok(all
             .into_iter()
             .filter_map(|d| {
                 let on = d.Properties().ok()?.Lookup(CONNECTED).ok().and_then(|v| v.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok()).unwrap_or(false);
-                Some(Bluetooth { id: d.Id().ok()?.to_string(), name: d.Name().ok()?.to_string(), connected: on, battery: None })
+                let container = d.Properties().ok()?.Lookup(CONTAINER).ok()
+                    .and_then(|v| v.cast::<windows::Foundation::IReference<GUID>>().ok()?.Value().ok())
+                    .filter(|g| *g != GUID::zeroed());
+                Some(Bluetooth { id: d.Id().ok()?.to_string(), name: d.Name().ok()?.to_string(), connected: on, container, ..Default::default() })
             })
             .collect())
     };
     let mut out = ask(BluetoothDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default();
     for d in ask(BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default() {
-        match out.iter_mut().find(|o| o.name == d.name) {
-            Some(o) => { if d.connected && !o.connected { o.id = d.id; } o.connected |= d.connected; },
+        match out.iter_mut().find(|o| o.container.is_some() && o.container == d.container) {
+            Some(o) => o.connected |= d.connected,
             None => out.push(d),
+        }
+    }
+    let routes = crate::audio::routes().unwrap_or_default();
+    for d in &mut out {
+        if let Some(r) = routes.iter().find(|r| Some(r.container) == d.container) {
+            d.audio = true;
+            d.connected = r.active;
+            d.output = r.active.then(|| r.id.clone());
         }
     }
     // Battery levels hang on a driver-level device with a similar name.
@@ -271,6 +293,46 @@ fn paired() -> Vec<Bluetooth> {
     out
 }
 
+fn audio_link(device: &Bluetooth, connect: bool) -> bool {
+    let Some(container) = device.container else { return false };
+    let Ok(routes) = crate::audio::routes() else { return false };
+    let mut sent = false;
+    for route in routes.iter().filter(|r| r.container == container) {
+        if crate::audio::bluetooth_request(route, connect).is_ok() {
+            sent = true;
+            if connect {
+                break;
+            }
+        }
+    }
+    sent
+}
+
+fn change_link(device: Bluetooth, connect: bool) -> bool {
+    let sent = if device.audio {
+        audio_link(&device, connect)
+    } else {
+        !connect && disconnect_bt(&device.id).unwrap_or(false)
+    };
+    if !sent {
+        return false;
+    }
+    for _ in 0..16 {
+        std::thread::sleep(Duration::from_millis(500));
+        if device.audio {
+            if let Ok(routes) = crate::audio::routes() {
+                let mut same = routes.iter().filter(|r| Some(r.container) == device.container).peekable();
+                if same.peek().is_some() && same.any(|r| r.active) == connect {
+                    return true;
+                }
+            }
+        } else if paired().iter().any(|d| d.id == device.id && d.connected == connect) {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn start(post: Post<Net>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
@@ -292,20 +354,40 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             }
         }
         let mut net = Net::default();
+        let mut request = 0u64;
         let mut last = None;
         let mut cmd = Cmd::Refresh;
         loop {
-            let scan = matches!(cmd, Cmd::Scan | Cmd::DisconnectBt(_));
+            let scan = matches!(cmd, Cmd::Scan);
+            let scan_bt = matches!(cmd, Cmd::ScanBt | Cmd::ResetBt | Cmd::BluetoothPower(_))
+                || matches!(cmd, Cmd::LinkFinished(n, _) if n == request && net.bt_pending.is_some());
             match cmd {
-                Cmd::DisconnectBt(id) => {
-                    if net.devices.iter().any(|d| d.id == id && d.connected) && !disconnect_bt(&id).unwrap_or(false) {
-                        crate::util::thread("disconnect-error", || unsafe {
-                            use windows::Win32::UI::WindowsAndMessaging::*;
-                            MessageBoxW(None, w!("未能断开连接，请在 Windows 蓝牙设置中重试。"), w!("Smooth"), MB_OK | MB_ICONWARNING);
+                Cmd::BluetoothLink(id, connect) if net.bt_pending.is_none() => {
+                    net.bt_error = None;
+                    if let Some(d) = net.devices.iter().find(|d| d.id == id && d.connected != connect && (!connect || d.audio)).cloned() {
+                        request = request.wrapping_add(1);
+                        net.bt_pending = Some((id, connect));
+                        let send = own.clone();
+                        crate::util::thread("bluetooth link", move || {
+                            let _ = send.send(Cmd::LinkFinished(request, change_link(d, connect)));
                         });
+                        later(&own, 15000, Cmd::LinkFinished(request, false));
+                    } else {
+                        net.bt_error = Some(tr("Device state changed, refresh and try again").into());
                     }
-                    later(&own, 1200, Cmd::Scan);
                 }
+                Cmd::LinkFinished(n, ok) if n == request => {
+                    if let Some((_, connect)) = net.bt_pending.take() {
+                        if !ok {
+                            net.bt_error = Some(if connect {
+                                tr("Turn on the headset or retry in Windows")
+                            } else {
+                                tr("Disconnection unconfirmed, refresh or retry in Windows")
+                            }.into());
+                        }
+                    }
+                }
+                Cmd::ResetBt => net.bt_error = None,
                 Cmd::WifiPower(on) => power(RadioKind::WiFi, on),
                 Cmd::BluetoothPower(on) => power(RadioKind::Bluetooth, on),
                 Cmd::Connect(ssid, pw) => {
@@ -348,7 +430,13 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                         Err(e) => net.blocked = e == ERROR_ACCESS_DENIED.0,
                     }
                 }
-                net.devices = if net.bluetooth == Some(true) { paired() } else { vec![] };
+            }
+            if net.bluetooth != Some(true) {
+                net.devices.clear();
+                net.bt_pending = None;
+                net.bt_error = None;
+            } else if scan_bt || last.as_ref().is_some_and(|n: &Net| n.bluetooth != net.bluetooth) {
+                net.devices = paired();
             }
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());
@@ -372,6 +460,17 @@ fn later(tx: &Sender<Cmd>, ms: u64, c: Cmd) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[ignore = "read-only Windows Bluetooth inventory"]
+    fn paired_audio_inventory() {
+        unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED).ok().unwrap() };
+        let routes = crate::audio::routes().unwrap();
+        println!("{} render routes", routes.len());
+        for d in super::paired() {
+            let filters: Vec<_> = routes.iter().filter(|r| Some(r.container) == d.container).map(crate::audio::check_filter).collect();
+            println!("{}: container={} audio={} active={} filters={filters:?}", d.name, d.container.is_some(), d.audio, d.connected);
+        }
+    }
     #[test]
     fn names_cannot_break_the_profile() {
         let p = super::profile("a<b>&\"c", "p&<w");
